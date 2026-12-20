@@ -951,11 +951,46 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
             Path root = volumeRoot(current);
             roots.add(new RootEntry(root, displayName(root), true));
         }
-        for (int i = 0; i < roots.size(); i++) {
-            RootEntry r = roots.get(i);
-            roots.set(i, new RootEntry(r.path, r.label, i == roots.size() - 1));
+        // Different providers can expose the same folder more than once (e.g. "External storage"
+        // and the volume named "0"), and a granted SAF folder can be nested in a volume that is
+        // already a root. Keep one root per real path and drop folders already reachable through
+        // a broader root. The Trash stays even though it lives inside internal storage.
+        return dedupeRoots(roots);
+    }
+
+    @NonNull
+    private static List<RootEntry> dedupeRoots(@NonNull List<RootEntry> roots) {
+        List<RootEntry> unique = new ArrayList<>();
+        List<String> keptPaths = new ArrayList<>();
+        Set<String> seenPaths = new HashSet<>();
+        for (RootEntry r : roots) {
+            String path = r.path.getFilePath();
+            String key = path != null ? trimTrailingSlash(path) : r.path.getUri().toString();
+            if (!seenPaths.add(key)) continue;
+            boolean isTrash = path != null && path.contains(".AppManagerNGTrash");
+            boolean covered = false;
+            if (path != null && !"/".equals(path) && !isTrash) {
+                for (String kept : keptPaths) {
+                    if (!"/".equals(kept) && (path.equals(kept) || path.startsWith(kept + "/"))) {
+                        covered = true;
+                        break;
+                    }
+                }
+            }
+            if (covered) continue;
+            unique.add(r);
+            if (path != null) keptPaths.add(trimTrailingSlash(path));
         }
-        return roots;
+        for (int i = 0; i < unique.size(); i++) {
+            RootEntry r = unique.get(i);
+            unique.set(i, new RootEntry(r.path, r.label, i == unique.size() - 1));
+        }
+        return unique;
+    }
+
+    @NonNull
+    private static String trimTrailingSlash(@NonNull String path) {
+        return path.length() > 1 && path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
     }
 
     private static int pathLength(@NonNull Path path) {
