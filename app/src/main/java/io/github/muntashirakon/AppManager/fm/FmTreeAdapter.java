@@ -764,10 +764,15 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
         holder.itemView.setOnClickListener(v -> {
             if (mListener == null) return;
             if (node.isDir) {
+                int at = holder.getBindingAdapterPosition();
+                if (node.expanded) {
+                    // Tapping an already open folder closes it; no navigation.
+                    if (at >= 0 && !leaf) toggle(node, at);
+                    return;
+                }
                 mListener.onFolderSelected(node.path.getUri(), node.path);
                 markCurrent(node);
-                int at = holder.getBindingAdapterPosition();
-                if (at >= 0 && !leaf && !node.expanded) toggle(node, at);
+                if (at >= 0 && !leaf) toggle(node, at);
             } else {
                 mListener.onFileSelected(node.path);
             }
