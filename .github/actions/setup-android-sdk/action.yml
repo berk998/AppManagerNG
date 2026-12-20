@@ -4,6 +4,14 @@ description: Cache and install the fork's build-tools and preview platform once,
 runs:
   using: composite
   steps:
+    - name: Clear SDK components before cache restore
+      shell: bash
+      run: |
+        # Existing runner-owned dirs make tar fail with "Cannot utime" on restore.
+        rm -rf "${ANDROID_HOME}/build-tools/36.1.0" \
+               "${ANDROID_HOME}/platforms/android-37.2" \
+               "${ANDROID_HOME}/platforms/android-37"
+
     - name: Cache Android SDK components
       id: sdk-cache
       uses: actions/cache@v4
