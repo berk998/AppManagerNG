@@ -19,21 +19,15 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Install Android SDK components
-        shell: bash
-        run: |
-          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
-          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
-          yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" "build-tools;36.1.0"
-          # API 37 ships as a preview package. AGP looks for platforms/android-37, so link the preview revision to it.
-          "$SDKMANAGER" --channel=3 "platforms;android-37.2"
-          rm -rf "${ANDROID_HOME}/platforms/android-37"
-          ln -s "${ANDROID_HOME}/platforms/android-37.2" "${ANDROID_HOME}/platforms/android-37"
+      - name: Set up Gradle (with dependency cache)
+        uses: gradle/actions/setup-gradle@v4
 
-      - name: Build Floss debug APK
+      - name: Set up cached Android SDK components
+        uses: ./.github/actions/setup-android-sdk
+
+      - name: Build Floss debug APK (retry infra flakes only)
         shell: bash
-        run: bash gradlew :app:assembleFlossDebug --stacktrace
+        run: bash scripts/ci-gradle-retry.sh :app:assembleFlossDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

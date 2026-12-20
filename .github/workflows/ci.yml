@@ -42,21 +42,12 @@ jobs:
           restore-keys: |
             robolectric-maven-
 
-      - name: Install Android SDK components
-        shell: bash
-        run: |
-          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
-          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
-          yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" "build-tools;36.1.0"
-          # API 37 ships as a preview package. AGP looks for platforms/android-37, so link the preview revision to it.
-          "$SDKMANAGER" --channel=3 "platforms;android-37.2"
-          rm -rf "${ANDROID_HOME}/platforms/android-37"
-          ln -s "${ANDROID_HOME}/platforms/android-37.2" "${ANDROID_HOME}/platforms/android-37"
+      - name: Set up cached Android SDK components
+        uses: ./.github/actions/setup-android-sdk
 
-      - name: Run FLOSS unit tests
+      - name: Run FLOSS unit tests (retry infra flakes only)
         shell: bash
-        run: bash gradlew :app:testFlossDebugUnitTest --stacktrace
+        run: bash scripts/ci-gradle-retry.sh :app:testFlossDebugUnitTest
 
       - name: Upload unit test reports on failure
         if: failure()

@@ -1,0 +1,29 @@
+name: Set up cached Android SDK components
+description: Cache and install the fork's build-tools and preview platform once, then relink platforms/android-37
+
+runs:
+  using: composite
+  steps:
+    - name: Cache Android SDK components
+      id: sdk-cache
+      uses: actions/cache@v4
+      with:
+        path: |
+          ${{ env.ANDROID_HOME }}/build-tools/36.1.0
+          ${{ env.ANDROID_HOME }}/platforms/android-37.2
+        key: android-sdk-build-tools-36.1.0-platform-37.2-v1
+
+    - name: Install missing SDK components
+      shell: bash
+      run: |
+        set -euo pipefail
+        SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+        if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+        if [ "${{ steps.sdk-cache.outputs.cache-hit }}" != "true" ]; then
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "build-tools;36.1.0"
+          "$SDKMANAGER" --channel=3 "platforms;android-37.2"
+        fi
+        # AGP looks for platforms/android-37, but API 37 ships as a preview revision.
+        rm -rf "${ANDROID_HOME}/platforms/android-37"
+        ln -s "${ANDROID_HOME}/platforms/android-37.2" "${ANDROID_HOME}/platforms/android-37"
