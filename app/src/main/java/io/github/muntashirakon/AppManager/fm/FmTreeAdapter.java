@@ -11,6 +11,7 @@ import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
+import android.provider.DocumentsContract;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -964,12 +965,11 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
         List<String> keptPaths = new ArrayList<>();
         Set<String> seenPaths = new HashSet<>();
         for (RootEntry r : roots) {
-            String path = r.path.getFilePath();
-            String key = path != null ? trimTrailingSlash(path) : r.path.getUri().toString();
-            if (!seenPaths.add(key)) continue;
-            boolean isTrash = path != null && path.contains(".AppManagerNGTrash");
+            String path = rootKey(r.path);
+            if (!seenPaths.add(path)) continue;
+            boolean isTrash = path.contains(".AppManagerNGTrash");
             boolean covered = false;
-            if (path != null && !"/".equals(path) && !isTrash) {
+            if (!"/".equals(path) && !isTrash) {
                 for (String kept : keptPaths) {
                     if (!"/".equals(kept) && (path.equals(kept) || path.startsWith(kept + "/"))) {
                         covered = true;
@@ -979,7 +979,7 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
             }
             if (covered) continue;
             unique.add(r);
-            if (path != null) keptPaths.add(trimTrailingSlash(path));
+            keptPaths.add(path);
         }
         for (int i = 0; i < unique.size(); i++) {
             RootEntry r = unique.get(i);
@@ -991,6 +991,30 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
     @NonNull
     private static String trimTrailingSlash(@NonNull String path) {
         return path.length() > 1 && path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
+    }
+
+    /** Resolves a SAF tree URI to the underlying path so duplicates can be compared by location. */
+    @NonNull
+    private static String rootKey(@NonNull Path path) {
+        String filePath = path.getFilePath();
+        if (filePath != null) return trimTrailingSlash(filePath);
+        Uri uri = path.getUri();
+        if ("content".equals(uri.getScheme())) {
+            try {
+                String id = DocumentsContract.getTreeDocumentId(uri);
+                if (id != null) {
+                    int colon = id.indexOf(':');
+                    String volume = colon < 0 ? id : id.substring(0, colon);
+                    String relative = colon < 0 ? "" : id.substring(colon + 1);
+                    String root = ("primary".equals(volume) || "0".equals(volume))
+                            ? "/storage/emulated/0" : "/storage/" + volume;
+                    return trimTrailingSlash(relative.isEmpty() ? root : root + "/" + relative);
+                }
+            } catch (Exception ignored) {
+                // Fall through to the URI string: no reliable path for this provider.
+            }
+        }
+        return uri.toString();
     }
 
     private static int pathLength(@NonNull Path path) {

@@ -5,6 +5,8 @@ package io.github.muntashirakon.AppManager.fm;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import android.net.Uri;
+
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
@@ -31,14 +33,23 @@ public class FmTreeRootsTest {
         return c.newInstance(Paths.get(path), label, true);
     }
 
+    private static Object rootUri(String uri, String label) throws Exception {
+        Constructor<?> c = rootClass().getDeclaredConstructor(io.github.muntashirakon.io.Path.class,
+                String.class, boolean.class);
+        c.setAccessible(true);
+        return c.newInstance(Paths.get(Uri.parse(uri)), label, true);
+    }
+
     @Test
     public void duplicateAndNestedRootsAreDroppedButTrashStays() throws Exception {
         List<Object> roots = new ArrayList<>();
         roots.add(root("/", "Root"));
         roots.add(root("/storage/emulated/0", "External storage"));
         roots.add(root("/storage/emulated/0/", "0")); // same folder, trailing slash
+        roots.add(rootUri("content://com.android.externalstorage.documents/tree/primary%3A", "Primary"));
         roots.add(root("/storage/BDD7-1CE8", "SD card"));
-        roots.add(root("/storage/BDD7-1CE8/Audiobooks", "Audiobooks 15.12.2026"));
+        roots.add(rootUri("content://com.android.externalstorage.documents/tree/BDD7-1CE8%3AAudiobooks",
+                "Audiobooks 15.12.2026"));
         roots.add(root("/storage/emulated/0/.AppManagerNGTrash", "Trash"));
 
         Method dedupe = FmTreeAdapter.class.getDeclaredMethod("dedupeRoots", List.class);

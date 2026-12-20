@@ -46,6 +46,13 @@ android {
         // Test-build only: the floating "FORK" button outlines every fork-specific UI element.
         // CI passes -PforkHighlight=true only for builds without a release tag.
         buildConfigField "boolean", "FORK_HIGHLIGHT", (project.findProperty("forkHighlight")?.toString()?.toBoolean() ?: false).toString()
+        // Test builds (no release tag) get a visibly different icon: the same neon network with
+        // a yellow star in the centre, so a tester can tell the two APKs apart on the launcher.
+        def isTestIconBuild = (project.findProperty("forkHighlight")?.toString()?.toBoolean() ?: false)
+        manifestPlaceholders = [
+                launcherIcon     : isTestIconBuild ? "@mipmap/ic_launcher_test" : "@mipmap/ic_launcher",
+                launcherRoundIcon: isTestIconBuild ? "@mipmap/ic_launcher_test_round" : "@mipmap/ic_launcher_round"
+        ]
         // The newest Android API level this build is compiled and tested against
         buildConfigField "int", "TESTED_SDK", "${compile_sdk}"
     }
