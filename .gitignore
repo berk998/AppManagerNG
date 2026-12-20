@@ -79,3 +79,8 @@ __pycache__/
 
 # Local reproducible-release verification output
 /reproducible-release/
+
+# GitLab CI caches
+.android-sdk/
+.gradle-home/
+.m2/

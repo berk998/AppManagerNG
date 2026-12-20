@@ -1,0 +1,96 @@
+# GitLab CI for AppManagerNG (fork).
+# Optimised for the GitLab.com Free tier: 400 compute minutes/month,
+# small Linux runner cost factor 1, 3 h job limit.
+#
+# - tests run on main pushes and merge requests, skipped for docs-only commits
+# - stale pipelines are auto-cancelled (interruptible)
+# - debug APK is a manual action, artifact kept 7 days only
+# - SDK / Gradle / Robolectric caches are shared between jobs
+
+stages:
+  - verify
+  - build
+
+variables:
+  ANDROID_HOME: "$CI_PROJECT_DIR/.android-sdk"
+  GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle-home"
+  GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx3g"
+  GIT_SUBMODULE_STRATEGY: recursive
+
+workflow:
+  auto_cancel:
+    on_new_commit: interruptible
+
+cache:
+  key:
+    prefix: amng-v1
+    files:
+      - versions.gradle
+      - build.gradle
+      - app/build.gradle
+  paths:
+    - .android-sdk/cmdline-tools/latest
+    - .android-sdk/build-tools/36.1.0
+    - .android-sdk/platforms/android-37.2
+    - .gradle-home/caches
+    - .gradle-home/wrapper
+    - .m2/repository
+
+.setup_sdk: &setup_sdk
+  - apt-get update -qq && apt-get install -y -qq openjdk-21-jdk-headless curl unzip git > /dev/null
+  - java -version
+  - |
+    if [ ! -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+      curl -sSLo /tmp/cmdline-tools.zip \
+        https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+      rm -rf /tmp/cmdline-tools && mkdir -p /tmp/cmdline-tools
+      unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-tools
+      mkdir -p "$ANDROID_HOME/cmdline-tools"
+      rm -rf "$ANDROID_HOME/cmdline-tools/latest"
+      mv /tmp/cmdline-tools/cmdline-tools "$ANDROID_HOME/cmdline-tools/latest"
+    fi
+  - yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+  - |
+    SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+    [ -d "$ANDROID_HOME/build-tools/36.1.0" ] || "$SDKM" "build-tools;36.1.0"
+    [ -d "$ANDROID_HOME/platforms/android-37.2" ] || "$SDKM" --channel=3 "platforms;android-37.2"
+    rm -rf "$ANDROID_HOME/platforms/android-37"
+    ln -s "$ANDROID_HOME/platforms/android-37.2" "$ANDROID_HOME/platforms/android-37"
+
+unit_tests:
+  stage: verify
+  image: ubuntu:24.04
+  interruptible: true
+  script:
+    - !reference [.setup_sdk, script]
+    - bash scripts/ci-gradle-retry.sh :app:testFlossDebugUnitTest
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" || $CI_COMMIT_BRANCH == "main"'
+      changes:
+        - app/**
+        - build.gradle
+        - versions.gradle
+        - settings.gradle
+        - settings.gradle.kts
+        - gradle/**
+        - gradlew
+        - gradle.properties
+        - scripts/**
+        - .gitlab-ci.yml
+    - when: manual
+      allow_failure: true
+
+debug_apk:
+  stage: build
+  image: ubuntu:24.04
+  when: manual
+  allow_failure: true
+  interruptible: true
+  script:
+    - !reference [.setup_sdk, script]
+    - bash scripts/ci-gradle-retry.sh :app:assembleFlossDebug
+  artifacts:
+    when: always
+    expire_in: 7 days
+    paths:
+      - app/build/outputs/apk/floss/debug/*.apk
