@@ -33,6 +33,9 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      # Runner-provided ANDROID_HOME is a process env var; expressions need it declared explicitly.
+      ANDROID_HOME: /usr/local/lib/android/sdk
     steps:
       - name: Check out sources with submodules
         uses: actions/checkout@v4
