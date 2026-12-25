@@ -213,17 +213,29 @@ public final class ComponentRelationGraph {
     @NonNull
     public static List<Node> visibleNodes(@NonNull List<Node> nodes, @Nullable String query,
                                           @NonNull Set<String> collapsedGroupTitles) {
+        return visibleNodes(nodes, query, collapsedGroupTitles, Collections.emptySet());
+    }
+
+    /** Like {@link #visibleNodes(List, String, Set)} but also hides whole relation-type groups. */
+    @NonNull
+    public static List<Node> visibleNodes(@NonNull List<Node> nodes, @Nullable String query,
+                                          @NonNull Set<String> collapsedGroupTitles,
+                                          @NonNull Set<String> hiddenGroupTitles) {
         if (nodes.isEmpty()) return nodes;
         String needle = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
         Set<Integer> keep = new HashSet<>();
         keep.add(0);
         if (needle.isEmpty()) {
             for (int i = 1; i < nodes.size(); i++) {
+                if (isHiddenGroup(nodes.get(i), hiddenGroupTitles)
+                        || isUnderHiddenGroup(nodes, i, hiddenGroupTitles)) continue;
                 if (!isUnderCollapsedGroup(nodes, i, collapsedGroupTitles)) keep.add(i);
             }
         } else {
             for (int i = 1; i < nodes.size(); i++) {
                 Node node = nodes.get(i);
+                if (isHiddenGroup(node, hiddenGroupTitles)
+                        || isUnderHiddenGroup(nodes, i, hiddenGroupTitles)) continue;
                 if (node.title.toLowerCase(Locale.ROOT).contains(needle)
                         || node.subtitle.toLowerCase(Locale.ROOT).contains(needle)) {
                     keep.add(i);
@@ -248,6 +260,22 @@ public final class ComponentRelationGraph {
                             node.property, node.blocked, node.item));
         }
         return visible;
+    }
+
+    private static boolean isHiddenGroup(@NonNull Node node, @NonNull Set<String> hiddenGroupTitles) {
+        return node.depth == 1 && node.kind == KIND_GROUP && hiddenGroupTitles.contains(node.title);
+    }
+
+    private static boolean isUnderHiddenGroup(@NonNull List<Node> nodes, int index,
+                                              @NonNull Set<String> hiddenGroupTitles) {
+        if (hiddenGroupTitles.isEmpty() || index < 1 || index >= nodes.size()) return false;
+        int parent = nodes.get(index).parent;
+        while (parent >= 0 && parent < nodes.size()) {
+            Node ancestor = nodes.get(parent);
+            if (isHiddenGroup(ancestor, hiddenGroupTitles)) return true;
+            parent = ancestor.parent;
+        }
+        return false;
     }
 
     private static boolean isUnderCollapsedGroup(@NonNull List<Node> nodes, int index,

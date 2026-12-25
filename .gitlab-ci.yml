@@ -26,7 +26,6 @@ cache:
     prefix: amng-v1
     files:
       - versions.gradle
-      - build.gradle
       - app/build.gradle
   paths:
     - .android-sdk/cmdline-tools/latest
@@ -36,26 +35,27 @@ cache:
     - .gradle-home/wrapper
     - .m2/repository
 
-.setup_sdk: &setup_sdk
-  - apt-get update -qq && apt-get install -y -qq openjdk-21-jdk-headless curl unzip git > /dev/null
-  - java -version
-  - |
-    if [ ! -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
-      curl -sSLo /tmp/cmdline-tools.zip \
-        https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
-      rm -rf /tmp/cmdline-tools && mkdir -p /tmp/cmdline-tools
-      unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-tools
-      mkdir -p "$ANDROID_HOME/cmdline-tools"
-      rm -rf "$ANDROID_HOME/cmdline-tools/latest"
-      mv /tmp/cmdline-tools/cmdline-tools "$ANDROID_HOME/cmdline-tools/latest"
-    fi
-  - yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
-  - |
-    SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-    [ -d "$ANDROID_HOME/build-tools/36.1.0" ] || "$SDKM" "build-tools;36.1.0"
-    [ -d "$ANDROID_HOME/platforms/android-37.2" ] || "$SDKM" --channel=3 "platforms;android-37.2"
-    rm -rf "$ANDROID_HOME/platforms/android-37"
-    ln -s "$ANDROID_HOME/platforms/android-37.2" "$ANDROID_HOME/platforms/android-37"
+.setup_sdk:
+  script:
+    - apt-get update -qq && apt-get install -y -qq openjdk-21-jdk-headless curl unzip git > /dev/null
+    - java -version
+    - |
+      if [ ! -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+        curl -sSLo /tmp/cmdline-tools.zip \
+          https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+        rm -rf /tmp/cmdline-tools && mkdir -p /tmp/cmdline-tools
+        unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-tools
+        mkdir -p "$ANDROID_HOME/cmdline-tools"
+        rm -rf "$ANDROID_HOME/cmdline-tools/latest"
+        mv /tmp/cmdline-tools/cmdline-tools "$ANDROID_HOME/cmdline-tools/latest"
+      fi
+    - yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+    - |
+      SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+      [ -d "$ANDROID_HOME/build-tools/36.1.0" ] || "$SDKM" "build-tools;36.1.0"
+      [ -d "$ANDROID_HOME/platforms/android-37.2" ] || "$SDKM" --channel=3 "platforms;android-37.2"
+      rm -rf "$ANDROID_HOME/platforms/android-37"
+      ln -s "$ANDROID_HOME/platforms/android-37.2" "$ANDROID_HOME/platforms/android-37"
 
 unit_tests:
   stage: verify

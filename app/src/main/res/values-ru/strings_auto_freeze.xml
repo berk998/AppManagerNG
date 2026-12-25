@@ -3,6 +3,12 @@
 <resources>
     <string name="pref_auto_freeze_on_lock">Автозаморозка при блокировке экрана</string>
     <string name="pref_auto_freeze_on_lock_summary">Замораживать приложения с сохранёнными правилами заморозки после выключения экрана. Оставьте включённой «Конфиденциальность → Постоянная сессия» для надёжного определения блокировки.</string>
+    <string name="pref_auto_freeze_on_lock_last_run">Последний запуск (%1$s): %2$s</string>
+    <string name="auto_freeze_result_frozen_only">Заморожено %1$d из %2$d приложений</string>
+    <string name="auto_freeze_result_with_failures">Заморожено %1$d из %2$d приложений (ошибок: %3$d)</string>
+    <string name="auto_freeze_result_no_targets">Нет приложений с сохранённым способом заморозки</string>
+    <string name="auto_freeze_result_cancelled">Отменено после заморозки %1$d из %2$d приложений</string>
+    <string name="auto_freeze_result_privileged_unavailable">Пропущено (привилегированный режим недоступен)</string>
     <string name="pref_auto_freeze_delay">Задержка перед автозаморозкой</string>
     <string name="pref_auto_freeze_delay_summary">Секунды ожидания перед заморозкой. Разблокировка отменяет ожидающую работу.</string>
 </resources>

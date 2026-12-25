@@ -17,6 +17,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import io.github.muntashirakon.AppManager.details.AppDetailsFragment;
 import io.github.muntashirakon.AppManager.details.AppDetailsViewModel;
@@ -211,6 +212,29 @@ public class ComponentRelationGraphTest {
         List<Node> filtered = ComponentRelationGraph.visibleNodes(nodes, "SyncService",
                 Collections.singleton(groupTitle));
         assertTrue(hasLeaf(filtered, "SyncService"));
+    }
+
+    @Test
+    public void hidden_relation_group_stays_hidden_even_with_a_filter() {
+        AppDetailsComponentItem root = component(new ActivityInfo(), "Main", "com.example:remote",
+                Collections.emptyList());
+        AppDetailsComponentItem service = component(new ServiceInfo(), "SyncService", "com.example:remote",
+                Collections.emptyList());
+        List<Node> nodes = ComponentRelationGraph.build(root, AppDetailsFragment.ACTIVITIES,
+                Collections.singletonList(root), Collections.singletonList(service),
+                Collections.emptyList(), Collections.emptyList(), detailsOf(root, service), KIND_LABELS,
+                "Same process", "Shared action", "Shared category", "Shared authority", "Shared scheme",
+                "components", "blocked", "root", "exported");
+        String groupTitle = null;
+        for (Node node : nodes) {
+            if (node.depth == 1 && node.kind == ComponentRelationGraph.KIND_GROUP) groupTitle = node.title;
+        }
+        assertTrue(groupTitle != null);
+        Set<String> hidden = Collections.singleton(groupTitle);
+        assertFalse(hasGroup(ComponentRelationGraph.visibleNodes(nodes, "", Collections.emptySet(), hidden),
+                groupTitle));
+        assertFalse(hasLeaf(ComponentRelationGraph.visibleNodes(nodes, "SyncService",
+                Collections.emptySet(), hidden), "SyncService"));
     }
 
     private static boolean hasGroup(List<Node> nodes, String title) {

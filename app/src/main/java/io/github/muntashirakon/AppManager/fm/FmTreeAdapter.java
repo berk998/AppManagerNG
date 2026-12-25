@@ -43,6 +43,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import io.github.muntashirakon.AppManager.R;
 import io.github.muntashirakon.AppManager.settings.Ops;
 import io.github.muntashirakon.AppManager.logs.Log;
+import io.github.muntashirakon.AppManager.plugin.PluginManager;
 import io.github.muntashirakon.AppManager.utils.StorageUtils;
 import io.github.muntashirakon.AppManager.utils.ContextUtils;
 import io.github.muntashirakon.AppManager.utils.ThreadUtils;
@@ -972,6 +973,8 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
         for (RootEntry r : roots) {
             String path = rootKey(r.path);
             if (!seenPaths.add(path)) continue;
+            // On-device test patches can hide a root without rebuilding the APK.
+            if (PluginManager.dropFmRoot(path)) continue;
             boolean isTrash = path.contains(".AppManagerNGTrash");
             boolean covered = false;
             if (!"/".equals(path) && !isTrash) {

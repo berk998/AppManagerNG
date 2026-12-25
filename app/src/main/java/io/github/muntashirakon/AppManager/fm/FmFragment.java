@@ -1114,6 +1114,10 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
         if (id == R.id.action_refresh) {
             mModel.reload();
             return true;
+        } else if (id == R.id.action_reload_patch) {
+            io.github.muntashirakon.AppManager.plugin.PluginManager.reload();
+            mModel.reload();
+            return true;
         } else if (id == R.id.action_tree_view) {
             setTreeMode(!mTreeMode);
             item.setChecked(mTreeMode);

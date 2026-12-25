@@ -10,6 +10,7 @@
     <string name="launch">Launch</string>
     <string name="guide">Guide</string>
     <string name="refresh">Refresh</string>
+    <string name="reload_patch">Reload test patch</string>
     <string name="no_activities">No activities</string>
     <string name="receivers">Receivers</string>
     <string name="no_receivers">No receivers</string>
@@ -1485,6 +1486,21 @@
     <string name="automation_request_install_target">Source: %1$s</string>
     <string name="automation_request_component_target">%1$s / %2$s</string>
     <string name="automation_request_user_current">Current user</string>
+    <string name="automation_action_run_profile">Run profile</string>
+    <string name="automation_action_disable_component">Disable component</string>
+    <string name="automation_action_enable_component">Enable component</string>
+    <string name="automation_request_profile_state">State: %1$s</string>
+    <string name="automation_request_profile_replacement_packages">Replacement packages:</string>
+    <string name="automation_request_backup_name">Backup name: %1$s</string>
+    <string name="automation_request_backup_name_default">Default backup</string>
+    <string name="automation_request_backup_options">Backup options: %1$s</string>
+    <string name="automation_request_warning_restore_replaces_data">Warning: current app data for the listed apps will be replaced by the backup.</string>
+    <string name="automation_request_warning_restore_reinstalls_apk">Warning: the listed apps will be reinstalled from the backup.</string>
+    <string name="automation_request_warning_clear_data_erases">Warning: current app data for the listed apps will be permanently erased.</string>
+    <string name="automation_request_warning_uninstall_erases">Warning: the listed apps and their current data will be uninstalled and erased.</string>
+    <string name="automation_request_warning_profile_may_replace_data">Warning: this profile override may replace current app data.</string>
+    <string name="automation_request_target_with_user">%1$s (User %2$d)</string>
+    <string name="automation_request_single_target">%1$s (%2$s)</string>
     <string name="tasker_plugin_label">AppManagerNG automation</string>
     <string name="tasker_plugin_uri_label">Automation URI</string>
     <string name="tasker_plugin_uri_helper">Example: am://profile/nightly/run?state=on</string>
@@ -2716,6 +2732,7 @@
     <string name="hide_component_details">Hide component details</string>
     <string name="component_relations">Component relations</string>
     <string name="component_relations_tap_to_toggle">Tap a component to see its relations or freeze it; tap a group header to collapse it, long-press it to freeze or unfreeze the whole group. Lines show why it is linked to the selected component.</string>
+    <string name="component_relations_back">← Back</string>
     <string name="component_relations_show_relations">Show relations for this component</string>
     <string name="component_relations_freeze_confirm">Freeze %1$s? It will no longer run until unfrozen.</string>
     <string name="component_relations_unfreeze_confirm">Unfreeze %1$s?</string>
@@ -2748,6 +2765,16 @@
     <string name="component_relations_shared_category">Shared category</string>
     <string name="component_relations_shared_authority">Shared authority</string>
     <string name="component_relations_shared_scheme">Shared scheme</string>
+    <string name="component_relations_chip_help" translatable="false">?</string>
+    <string name="component_relations_help_title">What the chips mean</string>
+    <string name="component_relations_chip_tap_hint">Tap a chip to show or hide its group; long-press any chip for all explanations.</string>
+    <string name="component_relations_desc_process">Components whose android:process in the manifest matches the selected component. Empty means the app\'s default process.</string>
+    <string name="component_relations_desc_action">Components sharing at least one intent-filter action (for example VIEW or BOOT_COMPLETED).</string>
+    <string name="component_relations_desc_category">Components sharing an intent-filter category (for example DEFAULT or LAUNCHER).</string>
+    <string name="component_relations_desc_authority">Providers with the same authority (or an intent-filter URI host) as the selected component.</string>
+    <string name="component_relations_desc_scheme">Components sharing a URI scheme in their intent filter (for example content, https or a custom scheme).</string>
+    <string name="component_relations_chip_state_shown">Shown</string>
+    <string name="component_relations_chip_state_hidden">Hidden</string>
     <string name="component_relations_tree_a11y">Tree of components related to the selected component</string>
     <string name="component_relations_activity">Activity</string>
     <string name="component_relations_service">Service</string>
@@ -2988,7 +3015,7 @@
     <string name="pref_default_blocking_method">Default blocking method</string>
     <string name="pref_default_blocking_method_description">Method to use by default in places where there is no option to select a blocking method.\n<b>Note:</b> “IFW” does not work with providers, “disable” is used instead.</string>
     <string name="pref_intent_firewall_and_disable_description">Block components using Intent Firewall as well as disable them. Recommended method for root users.</string>
-    <string name="pref_intent_firewall_description">Block components using Intent Firewall only. Not recommended as some system apps can bypass firewalls.</string>
+    <string name="pref_intent_firewall_description">Block activities and services using Intent Firewall only. Broadcast receivers are also disabled through the package manager because Android\'s Intent Firewall only checks explicit broadcasts.</string>
     <string name="pref_disable_description">Disable components only. Not recommended for root users since the apps can bypass this. In ADB modes, the test-only apps can be disabled with this method.</string>
     <string name="authenticating">Authenticating…</string>
     <string name="startup_init_migration">Preparing app data…</string>
@@ -3711,7 +3738,7 @@
     <string name="pref_replay_tour_msg">Show the main-list quick tour the next time you open the app list.</string>
     <string name="replay_tour_armed">Quick tour will appear next time you open the app list.</string>
     <string name="pref_support_info_bundle">Share support info</string>
-    <string name="pref_support_info_bundle_msg">Create a scrubbed support-info text file with device, privilege, feature, LocalServer, and recent logcat context.</string>
+    <string name="pref_support_info_bundle_msg">Create a scrubbed support-info text file with device, privilege, feature, LocalServer, and AppManagerNG\'s recent logcat entries.</string>
     <string name="support_info_bundle_subject">AppManagerNG support info</string>
     <string name="support_info_bundle_share_title">Share support info</string>
     <string name="pref_local_crash_sink">Local crash sink</string>
@@ -4945,6 +4972,22 @@
         <item quantity="one">Pruned %1$d old backup</item>
         <item quantity="other">Pruned %1$d old backups</item>
     </plurals>
+    <string name="backup_retention_scan_failed">Couldn\'t scan backups for cleanup.</string>
+    <string name="backup_retention_nothing_to_delete">No old backups match this rule. Each app\'s newest backup and newest backup with data are always kept.</string>
+    <plurals name="backup_retention_preview_header">
+        <item quantity="one">Delete %1$d backup (%2$s)? Each app\'s newest backup and newest backup with data are kept. This cannot be undone.</item>
+        <item quantity="other">Delete %1$d backups (%2$s)? Each app\'s newest backup and newest backup with data are kept. This cannot be undone.</item>
+    </plurals>
+    <plurals name="backup_retention_preview_header_at_least">
+        <item quantity="one">Delete %1$d backup (at least %2$s)? Each app\'s newest backup and newest backup with data are kept. This cannot be undone.</item>
+        <item quantity="other">Delete %1$d backups (at least %2$s)? Each app\'s newest backup and newest backup with data are kept. This cannot be undone.</item>
+    </plurals>
+    <plurals name="backup_retention_prune_failed_only">
+        <item quantity="one">Failed to delete %1$d backup.</item>
+        <item quantity="other">Failed to delete %1$d backups.</item>
+    </plurals>
+    <string name="backup_retention_prune_partial_failure">Deleted %1$d, failed to delete %2$d.</string>
+    <string name="backup_retention_entry_user">User %1$d</string>
     <!-- 1-Click Ops: delete old backups (T6/Next, Issue #387) -->
     <string name="delete_old_backups">Delete old backups</string>
     <string name="delete_old_backups_description">Batch-clean oldest backup revisions across all apps in one tap.</string>
@@ -5249,6 +5292,8 @@ Components removed: %8$s</string>
     </plurals>
     <string name="shared_prefs_empty_title">No preferences yet</string>
     <string name="shared_prefs_empty_message">Add the first key-value entry to make this shared preferences file easier to inspect.</string>
+    <string name="shared_prefs_load_failed_title">Could not open preferences file</string>
+    <string name="shared_prefs_load_failed_message">The file could not be read or parsed (%1$s). Editing and saving are disabled to keep the original file intact.</string>
     <string name="shared_prefs_delete_confirmation">This shared preferences file will be permanently deleted. This action cannot be undone.</string>
     <string name="title_confirm_execution">Confirm execution</string>
     <string name="clear_history">Clear history</string>

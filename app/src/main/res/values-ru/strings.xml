@@ -9,6 +9,7 @@
     <string name="launch">Запуск</string>
     <string name="guide">Руководство</string>
     <string name="refresh">Обновить</string>
+    <string name="reload_patch">Перезагрузить тестовый патч</string>
     <string name="no_activities">Нет активити</string>
     <string name="receivers">Приемники</string>
     <string name="no_receivers">Нет приемников</string>
@@ -2331,6 +2332,7 @@
     <string name="hide_component_details">Скрыть детали компонента</string>
     <string name="component_relations">Связи компонентов</string>
     <string name="component_relations_tap_to_toggle">Нажмите на компонент, чтобы посмотреть его связи или заморозить его; нажмите на заголовок группы, чтобы свернуть её, нажмите и удерживайте — чтобы заморозить/разморозить всю группу. Линии показывают, почему компонент связан с выбранным.</string>
+    <string name="component_relations_back">← Назад</string>
     <string name="component_relations_show_relations">Показать связи компонента</string>
     <string name="component_relations_freeze_confirm">Заморозить %1$s? Компонент не будет работать, пока его не разморозят.</string>
     <string name="component_relations_unfreeze_confirm">Разморозить %1$s?</string>
@@ -2363,6 +2365,15 @@
     <string name="component_relations_shared_category">Общая категория</string>
     <string name="component_relations_shared_authority">Общий authority</string>
     <string name="component_relations_shared_scheme">Общая схема URI</string>
+    <string name="component_relations_help_title">Что означают чипы</string>
+    <string name="component_relations_chip_tap_hint">Нажмите на чип, чтобы показать или скрыть группу; удерживайте любой чип, чтобы увидеть все пояснения.</string>
+    <string name="component_relations_desc_process">Компоненты, у которых android:process в манифесте совпадает с выбранным. Пустое значение — процесс приложения по умолчанию.</string>
+    <string name="component_relations_desc_action">Компоненты с хотя бы одним общим действием (action) в intent-filter, например VIEW или BOOT_COMPLETED.</string>
+    <string name="component_relations_desc_category">Компоненты с общей категорией (category) в intent-filter, например DEFAULT или LAUNCHER.</string>
+    <string name="component_relations_desc_authority">Поставщики с тем же authority (или хостом URI в intent-filter), что и у выбранного компонента.</string>
+    <string name="component_relations_desc_scheme">Компоненты с общей схемой URI в intent-filter, например content, https или своя схема.</string>
+    <string name="component_relations_chip_state_shown">Показывается</string>
+    <string name="component_relations_chip_state_hidden">Скрыто</string>
     <string name="component_relations_tree_a11y">Дерево компонентов, связанных с выбранным компонентом</string>
     <string name="component_relations_activity">Активность</string>
     <string name="component_relations_service">Служба</string>
@@ -2608,7 +2619,7 @@
     <string name="pref_default_blocking_method">Метод блокировки по умолчанию</string>
     <string name="pref_default_blocking_method_description">Метод, используемый по умолчанию там, где нет возможности выбрать метод блокировки.\n<b>Примечание:</b> «IFW» не работает с провайдерами, вместо него используется «disable».</string>
     <string name="pref_intent_firewall_and_disable_description">Блокировка компонентов с помощью Intent Firewall и также отключения. Рекомендуемый метод для root пользователей.</string>
-    <string name="pref_intent_firewall_description">Блокировка компонентов с использованием только Intent Firewall. Не рекомендуется, поскольку некоторые системные приложения могут обходить этот метод блокировки.</string>
+    <string name="pref_intent_firewall_description">Блокировать действия и сервисы только через Intent Firewall. Широковещательные приёмники также отключаются через диспетчер пакетов, поскольку Intent Firewall Android проверяет только явные широковещательные сообщения.</string>
     <string name="pref_disable_description">Только отключение компонентов. Не рекомендуется для root пользователей, поскольку приложения могут обходить этот метод блокировки. С помощью этого метода можно отключить только тестовые приложения в режиме ADB.</string>
     <string name="authenticating">Аутентификация…</string>
     <string name="startup_init_migration">Подготовка данных приложения…</string>
@@ -3271,7 +3282,7 @@
     <string name="pref_replay_tour_msg">Показать быстрый тур по списку приложений при следующем открытии.</string>
     <string name="replay_tour_armed">Быстрый тур появится при следующем открытии списка приложений.</string>
     <string name="pref_support_info_bundle">Поделиться информацией для поддержки</string>
-    <string name="pref_support_info_bundle_msg">Создать очищенный текстовый файл с информацией об устройстве, привилегиях, функциях, LocalServer и недавним logcat.</string>
+    <string name="pref_support_info_bundle_msg">Создать очищенный текстовый файл с информацией об устройстве, привилегиях, функциях, LocalServer и недавними записями logcat AppManagerNG.</string>
     <string name="support_info_bundle_subject">Информация для поддержки AppManagerNG</string>
     <string name="support_info_bundle_share_title">Поделиться информацией для поддержки</string>
     <string name="pref_local_crash_sink">Локальный приёмник сбоев</string>
@@ -6009,4 +6020,25 @@
     <string name="fm_system_root">Корень системы</string>
     <string name="skip_startup_mode_check_title">Не проверять режим при запуске</string>
     <string name="skip_startup_mode_check_summary">Не показывать проверку привилегий 45 секунд и меню восстановления при старте. Привилегии всё равно инициализируются в фоне.</string>
+    <string name="automation_action_run_profile">Запустить профиль</string>
+    <string name="automation_action_disable_component">Отключить компонент</string>
+    <string name="automation_action_enable_component">Включить компонент</string>
+    <string name="automation_request_profile_state">Состояние: %1$s</string>
+    <string name="automation_request_profile_replacement_packages">Заменяемые пакеты:</string>
+    <string name="automation_request_backup_name">Имя резервной копии: %1$s</string>
+    <string name="automation_request_backup_name_default">Резервная копия по умолчанию</string>
+    <string name="automation_request_backup_options">Параметры резервного копирования: %1$s</string>
+    <string name="automation_request_warning_restore_replaces_data">Внимание: текущие данные указанных приложений будут заменены данными из резервной копии.</string>
+    <string name="automation_request_warning_restore_reinstalls_apk">Внимание: указанные приложения будут переустановлены из резервной копии.</string>
+    <string name="automation_request_warning_clear_data_erases">Внимание: текущие данные указанных приложений будут безвозвратно удалены.</string>
+    <string name="automation_request_warning_uninstall_erases">Внимание: указанные приложения и их текущие данные будут удалены.</string>
+    <string name="automation_request_warning_profile_may_replace_data">Внимание: это переопределение профиля может заменить текущие данные приложений.</string>
+    <string name="automation_request_target_with_user">%1$s (Пользователь %2$d)</string>
+    <string name="automation_request_single_target">%1$s (%2$s)</string>
+    <string name="backup_retention_scan_failed">Не удалось просканировать резервные копии для очистки.</string>
+    <string name="backup_retention_nothing_to_delete">Нет старых резервных копий, подходящих под это правило. Последняя копия каждого приложения и последняя копия с данными всегда сохраняются.</string>
+    <string name="backup_retention_prune_partial_failure">Удалено: %1$d, не удалось удалить: %2$d.</string>
+    <string name="backup_retention_entry_user">Пользователь %1$d</string>
+    <string name="shared_prefs_load_failed_title">Не удалось открыть файл настроек</string>
+    <string name="shared_prefs_load_failed_message">Файл не удалось прочитать или разобрать (%1$s). Редактирование и сохранение отключены, чтобы сохранить исходный файл.</string>
 </resources>

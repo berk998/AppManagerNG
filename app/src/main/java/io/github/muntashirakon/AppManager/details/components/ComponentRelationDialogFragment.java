@@ -24,13 +24,18 @@ import androidx.fragment.app.DialogFragment;
 import androidx.fragment.app.FragmentManager;
 import androidx.lifecycle.ViewModelProvider;
 
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.chip.Chip;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import androidx.lifecycle.Observer;
 
 import java.text.DateFormat;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
+import java.util.Deque;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -61,6 +66,8 @@ public class ComponentRelationDialogFragment extends DialogFragment {
 
     @Nullable private ComponentRelationTreeView mTreeView;
     @Nullable private TextView mEmptyView;
+    @Nullable private TextView mChipExplanation;
+    @Nullable private MaterialButton mBackButton;
     @Nullable private Context mAppContext;
     @NonNull private List<ComponentRelationGraph.Node> mNodes = Collections.emptyList();
     @Nullable private AppDetailsViewModel mViewModel;
@@ -71,6 +78,13 @@ public class ComponentRelationDialogFragment extends DialogFragment {
     @NonNull private final Map<Integer, Observer<List<AppDetailsItem<?>>>> mTabObservers = new HashMap<>();
     @NonNull private final Set<Integer> mPendingToggleProperties = new HashSet<>();
     @NonNull private final Set<String> mCollapsedGroups = new HashSet<>();
+    // Re-rooting is a navigation: keep a history so the user can step back.
+    @NonNull private final Deque<String[]> mRootStack = new ArrayDeque<>();
+    // Relation-type chips hide whole groups without losing the current search/collapse state.
+    @NonNull private final Set<String> mHiddenGroups = new HashSet<>();
+    @NonNull private final Map<String, Integer> mRelationChips = new HashMap<>();
+    @NonNull private String mBuiltSignature = "";
+    private int mReloadGeneration;
     @NonNull private String mSearchQuery = "";
     // Last seen size of each tab list (ACTIVITIES/SERVICES/RECEIVERS/PROVIDERS): a change means a
     // tab finished loading (or refreshed) since the tree was built, so group counts are stale.
@@ -102,6 +116,9 @@ public class ComponentRelationDialogFragment extends DialogFragment {
         View view = View.inflate(context, R.layout.dialog_component_relations, null);
         mTreeView = view.findViewById(R.id.component_relations_tree);
         mEmptyView = view.findViewById(R.id.component_relations_empty);
+        mChipExplanation = view.findViewById(R.id.component_relations_chip_explanation);
+        MaterialButton helpButton = view.findViewById(R.id.component_relations_help);
+        helpButton.setOnClickListener(v -> showRelationsHelpDialog(context));
         EditText searchView = view.findViewById(R.id.component_relations_search);
         searchView.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
@@ -111,6 +128,27 @@ public class ComponentRelationDialogFragment extends DialogFragment {
                 applyView();
             }
         });
+
+        mBackButton = view.findViewById(R.id.component_relations_back);
+        mBackButton.setOnClickListener(v -> {
+            if (mRootStack.isEmpty() || mViewModel == null) return;
+            String[] previous = mRootStack.pop();
+            mComponentName = previous[0];
+            mProperty = Integer.parseInt(previous[1]);
+            updateBackButton();
+            reload(mViewModel, true);
+        });
+        mRelationChips.clear();
+        addRelationChip(view, R.id.component_relations_chip_process,
+                R.string.component_relations_same_process, R.string.component_relations_desc_process);
+        addRelationChip(view, R.id.component_relations_chip_action,
+                R.string.component_relations_shared_action, R.string.component_relations_desc_action);
+        addRelationChip(view, R.id.component_relations_chip_category,
+                R.string.component_relations_shared_category, R.string.component_relations_desc_category);
+        addRelationChip(view, R.id.component_relations_chip_authority,
+                R.string.component_relations_shared_authority, R.string.component_relations_desc_authority);
+        addRelationChip(view, R.id.component_relations_chip_scheme,
+                R.string.component_relations_shared_scheme, R.string.component_relations_desc_scheme);
 
         AppDetailsViewModel viewModel = new ViewModelProvider(requireActivity()).get(AppDetailsViewModel.class);
         mViewModel = viewModel;
@@ -125,7 +163,7 @@ public class ComponentRelationDialogFragment extends DialogFragment {
                 // Rebuild when a freeze toggle lands (pending) OR when a tab finishes loading after
                 // the dialog opened: group membership is counted from the already-loaded tab lists,
                 // so without this the same group could read 68 components on first open and 74 later.
-                if (mPendingToggleProperties.remove(property) || changed) reload(viewModel);
+                if (mPendingToggleProperties.remove(property) || changed) reload(viewModel, true);
             };
             mTabObservers.put(property, observer);
             viewModel.get(property).observeForever(observer);
@@ -156,9 +194,11 @@ public class ComponentRelationDialogFragment extends DialogFragment {
                     .setItems(actions.toArray(new String[0]), (dialog, which) -> {
                         int code = codes.get(which);
                         if (code == 0) {
+                            mRootStack.push(new String[]{mComponentName, String.valueOf(mProperty)});
                             mComponentName = node.item.name;
                             mProperty = node.property;
-                            reload(viewModel);
+                            updateBackButton();
+                            reload(viewModel, true);
                         } else if (code == 1) {
                             confirmToggle(context, viewModel, node);
                         } else {
@@ -185,7 +225,7 @@ public class ComponentRelationDialogFragment extends DialogFragment {
         for (int property : allProperties) {
             viewModel.load(property);
         }
-        reload(viewModel);
+        reload(viewModel, true);
         return new MaterialAlertDialogBuilder(context)
                 .setTitle(R.string.component_relations)
                 .setView(view)
@@ -215,6 +255,59 @@ public class ComponentRelationDialogFragment extends DialogFragment {
                 })
                 .setNegativeButton(R.string.close, null)
                 .show();
+    }
+
+    private void addRelationChip(@NonNull View view, int chipId, int labelRes, int descRes) {
+        Chip chip = view.findViewById(chipId);
+        if (chip == null) return;
+        String groupLabel = getString(labelRes);
+        mRelationChips.put(groupLabel, chipId);
+        chip.setOnCheckedChangeListener((button, checked) -> {
+            if (checked) mHiddenGroups.remove(groupLabel);
+            else mHiddenGroups.add(groupLabel);
+            applyView();
+            showChipExplanation(labelRes, descRes, checked);
+        });
+        chip.setOnLongClickListener(v -> {
+            showRelationsHelpDialog(requireContext());
+            return true;
+        });
+    }
+
+    private void showChipExplanation(int labelRes, int descRes, boolean shown) {
+        if (mChipExplanation == null) return;
+        String state = getString(shown
+                ? R.string.component_relations_chip_state_shown
+                : R.string.component_relations_chip_state_hidden);
+        mChipExplanation.setText(getString(labelRes) + " — " + getString(descRes) + " (" + state + ")");
+        mChipExplanation.setVisibility(View.VISIBLE);
+    }
+
+    private void showRelationsHelpDialog(@NonNull Context context) {
+        int[][] entries = {
+                {R.string.component_relations_same_process, R.string.component_relations_desc_process},
+                {R.string.component_relations_shared_action, R.string.component_relations_desc_action},
+                {R.string.component_relations_shared_category, R.string.component_relations_desc_category},
+                {R.string.component_relations_shared_authority, R.string.component_relations_desc_authority},
+                {R.string.component_relations_shared_scheme, R.string.component_relations_desc_scheme},
+        };
+        StringBuilder body = new StringBuilder();
+        for (int[] entry : entries) {
+            if (body.length() > 0) body.append("\n\n");
+            body.append(context.getString(entry[0])).append(" — ").append(context.getString(entry[1]));
+        }
+        body.append("\n\n").append(context.getString(R.string.component_relations_chip_tap_hint));
+        new MaterialAlertDialogBuilder(context)
+                .setTitle(R.string.component_relations_help_title)
+                .setMessage(body.toString())
+                .setPositiveButton(R.string.close, null)
+                .show();
+    }
+
+    private void updateBackButton() {
+        if (mBackButton != null) {
+            mBackButton.setVisibility(mRootStack.isEmpty() ? View.GONE : View.VISIBLE);
+        }
     }
 
     private void toggleCollapsed(@NonNull String groupTitle) {
@@ -458,16 +551,28 @@ private void onGroupClick(@NonNull Context context, @NonNull AppDetailsViewModel
         }
         mTabObservers.clear();
         mPendingToggleProperties.clear();
+        mRootStack.clear();
+        mHiddenGroups.clear();
+        mRelationChips.clear();
+        mBuiltSignature = "";
+        mReloadGeneration++;
         super.onDestroy();
     }
 
-    private void reload(@NonNull AppDetailsViewModel viewModel) {
+    private void reload(@NonNull AppDetailsViewModel viewModel, boolean force) {
         // LiveData values and the root item are read on the main thread; parsing the manifest for intent details is
         // left to the background thread because it can touch the APK on disk.
         List<AppDetailsItem<?>> activities = snapshot(viewModel, AppDetailsFragment.ACTIVITIES);
         List<AppDetailsItem<?>> services = snapshot(viewModel, AppDetailsFragment.SERVICES);
         List<AppDetailsItem<?>> receivers = snapshot(viewModel, AppDetailsFragment.RECEIVERS);
         List<AppDetailsItem<?>> providers = snapshot(viewModel, AppDetailsFragment.PROVIDERS);
+        String signature = mComponentName + "|" + mProperty + "|"
+                + activities.size() + "," + services.size() + "," + receivers.size() + "," + providers.size();
+        if (!force && signature.equals(mBuiltSignature)) {
+            applyView();
+            return;
+        }
+        final int generation = ++mReloadGeneration;
         List<AppDetailsItem<?>> rootPropertyItems;
         switch (mProperty) {
             case AppDetailsFragment.SERVICES: rootPropertyItems = services; break;
@@ -508,8 +613,12 @@ private void onGroupClick(@NonNull Context context, @NonNull AppDetailsViewModel
                     context.getString(R.string.component_relations_blocked),
                     context.getString(R.string.component_relations_root),
                     context.getString(R.string.component_relations_exported));
+            if (generation != mReloadGeneration) return; // a newer tab/root won; drop stale result
             ThreadUtils.postOnMainThread(() -> {
-                if (isAdded()) showNodes(nodes);
+                if (isAdded() && generation == mReloadGeneration) {
+                    mBuiltSignature = signature;
+                    showNodes(nodes);
+                }
             });
         });
     }
@@ -522,7 +631,7 @@ private void onGroupClick(@NonNull Context context, @NonNull AppDetailsViewModel
     private void applyView() {
         if (mTreeView == null || mEmptyView == null) return;
         List<ComponentRelationGraph.Node> visible = ComponentRelationGraph.visibleNodes(mNodes,
-                mSearchQuery, mCollapsedGroups);
+                mSearchQuery, mCollapsedGroups, mHiddenGroups);
         mTreeView.setCollapsedGroups(mCollapsedGroups);
         mTreeView.setNodes(visible);
         boolean searching = !mSearchQuery.trim().isEmpty();

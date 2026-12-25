@@ -13,6 +13,7 @@ import android.os.UserHandleHidden;
 import androidx.annotation.IntDef;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 import androidx.annotation.WorkerThread;
 
 import java.lang.annotation.Retention;
@@ -40,6 +41,29 @@ public final class FreezeUtils {
     public static final int FREEZE_SUSPEND = 1 << 1;
     public static final int FREEZE_HIDE = 1 << 2;
     public static final int FREEZE_ADV_SUSPEND = 1 << 3;
+
+    @VisibleForTesting
+    public interface FreezeBackend {
+        boolean isHidden(@NonNull String packageName, @UserIdInt int userId) throws RemoteException;
+
+        void setHidden(@NonNull String packageName, @UserIdInt int userId, boolean hide) throws RemoteException;
+
+        boolean isSuspended(@NonNull String packageName, @UserIdInt int userId) throws RemoteException;
+
+        void setSuspended(@NonNull String packageName, @UserIdInt int userId, boolean suspend) throws RemoteException;
+
+        int getEnabledSetting(@NonNull String packageName, @UserIdInt int userId) throws RemoteException;
+
+        void setEnabledSetting(@NonNull String packageName, @UserIdInt int userId, int newState) throws RemoteException;
+    }
+
+    @Nullable
+    private static volatile FreezeBackend sTestingBackend;
+
+    @VisibleForTesting
+    public static void setTestingBackend(@Nullable FreezeBackend backend) {
+        sTestingBackend = backend;
+    }
 
     /**
      * Whether {@code method} is exactly one of the defined freeze methods. Used to reject an
@@ -106,6 +130,20 @@ public final class FreezeUtils {
             throws RemoteException {
         if (BuildConfig.APPLICATION_ID.equals(packageName) && userId == UserHandleHidden.myUserId()) {
             throw new RemoteException("Could not freeze myself.");
+        }
+        FreezeBackend testing = sTestingBackend;
+        if (testing != null) {
+            if (freezeType == FREEZE_HIDE) {
+                testing.setHidden(packageName, userId, true);
+                return;
+            } else if ((freezeType == FREEZE_SUSPEND || freezeType == FREEZE_ADV_SUSPEND)
+                    && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                testing.setSuspended(packageName, userId, true);
+                return;
+            }
+            testing.setEnabledSetting(packageName, userId,
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER);
+            return;
         }
         Integer dhizukuMethod = getDhizukuFreezeMethod(freezeType, userId);
         if (dhizukuMethod != null) {
