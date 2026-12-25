@@ -54,7 +54,8 @@ public class AppManager extends Application {
     private int mNightModeMask;
 
     static {
-        Shell.enableVerboseLogging = BuildConfig.DEBUG;
+        // Verbose shell logging dumps every Shizuku/root command on debug builds and slows startup.
+        Shell.enableVerboseLogging = false;
         Shell.setDefaultBuilder(Shell.Builder.create()
                 .setFlags(Shell.FLAG_MOUNT_MASTER)
                 .setTimeout(10));
@@ -73,12 +74,8 @@ public class AppManager extends Application {
             // none of the setup below can run there, and the decoder needs none of it.
             return;
         }
-        if (BuildConfig.DEBUG) {
-            StrictMode.setThreadPolicy(new StrictMode.ThreadPolicy.Builder()
-                    .detectAll()
-                    .penaltyLog()
-                    .build());
-        }
+        // StrictMode penaltyLog on every main-thread disk access made debug launches noticeably
+        // slower (stack traces are captured and logged); crash dumps come from AMExceptionHandler.
         if (!Utils.isRoboUnitTest()) {
             // Every Robolectric test makes a new Application in the same JVM, and each handler
             // keeps the one before it, so the chain would hold every test's app and resources.
