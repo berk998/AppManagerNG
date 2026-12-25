@@ -292,9 +292,14 @@ public class ComponentRelationDialogFragment extends DialogFragment {
                 {R.string.component_relations_shared_scheme, R.string.component_relations_desc_scheme},
         };
         StringBuilder body = new StringBuilder();
+        body.append(context.getString(R.string.component_relations_help_purpose)).append("\n")
+                .append(context.getString(R.string.component_relations_help_freeze)).append("\n\n")
+                .append(context.getString(R.string.component_relations_help_tree)).append("\n\n")
+                .append(context.getString(R.string.component_relations_help_caution)).append("\n\n")
+                .append(context.getString(R.string.component_relations_help_types_title));
         for (int[] entry : entries) {
-            if (body.length() > 0) body.append("\n\n");
-            body.append(context.getString(entry[0])).append(" — ").append(context.getString(entry[1]));
+            body.append("\n\n").append(context.getString(entry[0])).append(" — ")
+                    .append(context.getString(entry[1]));
         }
         body.append("\n\n").append(context.getString(R.string.component_relations_chip_tap_hint));
         new MaterialAlertDialogBuilder(context)

@@ -8,6 +8,17 @@
 <changelog>
     <release
         type="stable release"
+        version="v0.10.0-verz097.16"
+        code="50"
+        date="25 December 2026">
+        <new title="Component relations help">Tapping a relation chip now shows what it means and whether its group is shown or hidden; the ? button and long-press on a chip open the full guide for all five relation types plus a practical explanation: what freezing actually disables, why the tree is a grouping rather than a dependency graph and other components stay enabled, when to freeze a whole group, and the risk of calls into a frozen component.</new>
+        <fix title="Relation chips">Chips are checkable again and actually show/hide their groups; a component's link-strength badge (×N) is preserved.</fix>
+        <new title="Upstream fixes">Broadcast receivers with IFW-only rules are upgraded to IFW + disable (blocking implicit broadcasts such as BOOT_COMPLETED); auto-freeze on screen lock reads saved freeze methods from the database, passes the current user id and records history; support info filters logcat to AppManagerNG's own entries.</new>
+        <improve title="Backup and automation">Newest backups and newest backups with data are protected from retention cleanup; am:// confirmations show full details and strip BACKUP_NO_SIGNATURE_CHECK; unreadable or malformed shared_prefs files are never overwritten. All new strings are translated into Russian.</improve>
+        <improve title="Performance">Partial DiffUtil updates in Running Apps, Settings Search and Provider Query adapters; faster debug startup without StrictMode penalty logs.</improve>
+    </release>
+    <release
+        type="stable release"
         version="v0.10.0-verz097.15"
         code="49"
         date="19 December 2026">

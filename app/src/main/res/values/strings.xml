@@ -2731,7 +2731,7 @@
     <string name="show_component_details">Show component details</string>
     <string name="hide_component_details">Hide component details</string>
     <string name="component_relations">Component relations</string>
-    <string name="component_relations_tap_to_toggle">Tap a component to see its relations or freeze it; tap a group header to collapse it, long-press it to freeze or unfreeze the whole group. Lines show why it is linked to the selected component.</string>
+    <string name="component_relations_tap_to_toggle">Tap a component to see its relations or freeze it; tap a group header to collapse it, long-press it to freeze or unfreeze the whole group. Lines show a shared manifest attribute, not a dependency chain: freezing disables only the tapped component. Tap ? for the full guide.</string>
     <string name="component_relations_back">← Back</string>
     <string name="component_relations_show_relations">Show relations for this component</string>
     <string name="component_relations_freeze_confirm">Freeze %1$s? It will no longer run until unfrozen.</string>
@@ -2766,7 +2766,12 @@
     <string name="component_relations_shared_authority">Shared authority</string>
     <string name="component_relations_shared_scheme">Shared scheme</string>
     <string name="component_relations_chip_help" translatable="false">?</string>
-    <string name="component_relations_help_title">What the chips mean</string>
+    <string name="component_relations_help_title">Component relations and freezing guide</string>
+    <string name="component_relations_help_purpose">Why freeze a component</string>
+    <string name="component_relations_help_freeze">Freezing disables one component (activity, service, receiver or provider) through the app\'s rules without uninstalling the app or touching its data. The system stops starting that component only; the rest keep working. This lets you stop autostart, an unwanted exported entry point or a handler for an unwanted action while keeping the app usable. It is reversible: unfreeze restores the component.</string>
+    <string name="component_relations_help_tree">The tree is not a dependency graph or a chain of failures. Lines and groups show a shared manifest attribute (process, action, category, provider authority or URI scheme): why a component was grouped with the selected one. That is why the other nodes stay enabled after you freeze one — it is their real state, not a display bug. To disable a whole group (for example every entry point of a shared process or every handler of one action), long-press the group header.</string>
+    <string name="component_relations_help_caution">Important: grouping by process or action does not show calls between components. If an enabled component calls a frozen one, it may crash with ActivityNotFoundException or ServiceNotFoundException, or fail silently. Test the app after freezing and unfreeze the component if needed.</string>
+    <string name="component_relations_help_types_title">Attributes used to build groups</string>
     <string name="component_relations_chip_tap_hint">Tap a chip to show or hide its group; long-press any chip for all explanations.</string>
     <string name="component_relations_desc_process">Components whose android:process in the manifest matches the selected component. Empty means the app\'s default process.</string>
     <string name="component_relations_desc_action">Components sharing at least one intent-filter action (for example VIEW or BOOT_COMPLETED).</string>

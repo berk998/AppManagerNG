@@ -75,7 +75,14 @@ It is built for people who maintain their own devices, troubleshoot apps, or wan
   <img src="docs/marketing/screenshots/07-component-relations.png" alt="Tree of components linked to an activity by shared process, intent action or provider authority" width="48%">
 </p>
 
-Open an app's **Activities** tab, expand a component (or long-press its rule switch) and choose **Component relations**. The tree groups the other activities, services, receivers and providers by shared process, intent action/category, or content-provider authority; a red outline marks a frozen component, and each leaf notes whether it is exported, which permission guards it, and how many link reasons it matched. Tap a node to re-root the tree at that component or — after confirmation — to freeze or unfreeze it; the tree can also be shared as text. Large groups are truncated visibly (`+N`) instead of silently. The screenshots are the fork's real UI on a device (dark theme): the entry point on an expanded activity row, and the tree itself with a frozen component outlined in red.
+Open an app's **Activities** tab, expand a component (or long-press its rule switch) and choose **Component relations**. The tree groups the other activities, services, receivers and providers by shared process, intent action/category, provider authority or URI scheme; a red outline marks a frozen component, and each leaf notes whether it is exported, which permission guards it, and how many link reasons it matched. Tap a node to re-root the tree at that component or — after confirmation — to freeze or unfreeze it; the tree can also be shared as text. Large groups are truncated visibly (`+N`) instead of silently. The screenshots are the fork's real UI on a device (dark theme): the entry point on an expanded activity row, and the tree itself with a frozen component outlined in red.
+
+### What freezing and the tree actually mean
+
+- **Freezing disables one component, not the app.** Android starts each activity, service, receiver and provider individually. A freeze rule stops the system from starting that one component while leaving the app installed, its data intact, and every other component enabled — and it is reversible. This is how you stop autostart (`BOOT_COMPLETED` receivers, background services), close an exported entry point another package could launch, or silence one unwanted intent handler without losing the app's main features.
+- **The tree is a grouping by shared manifest attributes, not a dependency graph.** Lines show *why* a component was grouped with the selected one (same `android:process`, shared intent action/category, provider authority or URI scheme). That is why the other nodes stay enabled after you freeze one: it is their real state, not a rendering bug.
+- **Why grouping is useful.** The **Same process** group lists every entry point that can wake that process; long-press the group header to freeze or unfreeze all of them at once. The **Shared action** group shows every handler of the same `action` (e.g. `BOOT_COMPLETED` or `VIEW`) — disabling one may simply let the system fall through to a sibling, so blocking an action completely requires the whole group. Green marks the selected root, blue a linked enabled component, red an already frozen one.
+- **Caveat.** Grouping by process or action does not analyze calls between components. If an enabled component calls a frozen one, it can crash with `ActivityNotFoundException` or `ServiceNotFoundException`, or fail silently. Test the app after freezing and unfreeze the component if needed. The same guide is built into the app under the **?** button in the Component relations dialog.
 
 ## Why people use it
 
@@ -111,7 +118,7 @@ The access chooser reports what is ready on the current device. If a feature nee
 - Install APK, APKS, APKM, XAPK, split APK, and OBB packages
 - Freeze, unfreeze, force-stop, clear data, clear cache, uninstall, and archive supported apps
 - Debloater classifications, component rules, network policy controls, and battery optimization tools
-- Component relation tree: long-press a component's rule switch (or expand its row and tap **Component relations**) to see the other activities, services, receivers and providers linked to it by shared process, intent action/category or provider authority; tap any node in the tree to freeze or unfreeze it
+- Component relation tree: long-press a component's rule switch (or expand its row and tap **Component relations**) to see the other activities, services, receivers and providers linked to it by shared process, intent action/category, provider authority or URI scheme; tap a node to re-root the tree or freeze/unfreeze it after confirmation
 - Batch actions, scheduled profiles, package-event triggers, and Tasker-compatible intents
 
 ### Back up and recover

@@ -2331,7 +2331,7 @@
     <string name="show_component_details">Показать сведения о компоненте</string>
     <string name="hide_component_details">Скрыть детали компонента</string>
     <string name="component_relations">Связи компонентов</string>
-    <string name="component_relations_tap_to_toggle">Нажмите на компонент, чтобы посмотреть его связи или заморозить его; нажмите на заголовок группы, чтобы свернуть её, нажмите и удерживайте — чтобы заморозить/разморозить всю группу. Линии показывают, почему компонент связан с выбранным.</string>
+    <string name="component_relations_tap_to_toggle">Нажмите на компонент, чтобы посмотреть его связи или заморозить его; нажмите на заголовок группы, чтобы свернуть её, нажмите и удерживайте — чтобы заморозить/разморозить всю группу. Линии показывают общий признак в манифесте, а не цепочку зависимостей: заморозка отключает только выбранный компонент. Кнопка «?» — подробная справка.</string>
     <string name="component_relations_back">← Назад</string>
     <string name="component_relations_show_relations">Показать связи компонента</string>
     <string name="component_relations_freeze_confirm">Заморозить %1$s? Компонент не будет работать, пока его не разморозят.</string>
@@ -2365,7 +2365,12 @@
     <string name="component_relations_shared_category">Общая категория</string>
     <string name="component_relations_shared_authority">Общий authority</string>
     <string name="component_relations_shared_scheme">Общая схема URI</string>
-    <string name="component_relations_help_title">Что означают чипы</string>
+    <string name="component_relations_help_title">Справка: связи и заморозка компонентов</string>
+    <string name="component_relations_help_purpose">Зачем нужна заморозка</string>
+    <string name="component_relations_help_freeze">Заморозка отключает один компонент (активность, службу, приёмник или поставщик) через правила приложения, не удаляя приложение и не затрагивая его данные. Система перестаёт запускать именно этот компонент, остальные продолжают работать. Так можно убрать автозапуск, рекламную точку входа или обработчик нежелательного действия, сохранив основную функциональность. Действие обратимо: разморозка возвращает компонент в работу.</string>
+    <string name="component_relations_help_tree">Дерево — не схема зависимостей и не цепочка поломок. Линии и группы показывают общий признак в манифесте (процесс, действие, категорию, authority или схему URI): почему компонент попал в выборку к выбранному. Поэтому после заморозки одного узла остальные остаются включёнными — это их реальное состояние, а не ошибка отображения. Чтобы отключить всю группу (например, все точки входа в общий процесс или всех обработчиков одного действия), нажмите и удерживайте заголовок группы.</string>
+    <string name="component_relations_help_caution">Важно: группы по процессу или действию не показывают вызовы между компонентами. Если работающий компонент обращается к замороженному, он может завершиться ошибкой (ActivityNotFoundException, ServiceNotFoundException) или сработать сбоем. Проверьте приложение после заморозки и при необходимости разморозьте компонент.</string>
+    <string name="component_relations_help_types_title">Признаки, по которым строятся группы</string>
     <string name="component_relations_chip_tap_hint">Нажмите на чип, чтобы показать или скрыть группу; удерживайте любой чип, чтобы увидеть все пояснения.</string>
     <string name="component_relations_desc_process">Компоненты, у которых android:process в манифесте совпадает с выбранным. Пустое значение — процесс приложения по умолчанию.</string>
     <string name="component_relations_desc_action">Компоненты с хотя бы одним общим действием (action) в intent-filter, например VIEW или BOOT_COMPLETED.</string>
