@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import io.github.muntashirakon.AppManager.R;
+import io.github.muntashirakon.util.AdapterUtils;
 
 /** Compact RecyclerView adapter for the Settings search overlay. */
 public final class SettingsSearchAdapter extends RecyclerView.Adapter<SettingsSearchAdapter.Holder> {
@@ -33,9 +34,7 @@ public final class SettingsSearchAdapter extends RecyclerView.Adapter<SettingsSe
     }
 
     public void submit(@NonNull List<SettingsSearchIndex.Entry> entries) {
-        mEntries.clear();
-        mEntries.addAll(entries);
-        notifyDataSetChanged();
+        AdapterUtils.notifyDataSetChanged(this, mEntries, entries);
     }
 
     @NonNull

@@ -13,6 +13,8 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.textview.MaterialTextView;
 
+import io.github.muntashirakon.util.AdapterUtils;
+
 import java.util.Collections;
 import java.util.List;
 
@@ -27,14 +29,12 @@ public class CursorTableAdapter extends RecyclerView.Adapter<CursorTableAdapter.
 
     public void submitResult(@NonNull ProviderQueryUtils.QueryResult result) {
         mColumns = result.columns;
-        mRows = result.rows;
-        notifyDataSetChanged();
+        AdapterUtils.notifyDataSetChanged(this, mRows, result.rows);
     }
 
     public void clear() {
         mColumns = new String[0];
-        mRows = Collections.emptyList();
-        notifyDataSetChanged();
+        AdapterUtils.notifyDataSetChanged(this, mRows, Collections.emptyList());
     }
 
     @NonNull

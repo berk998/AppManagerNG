@@ -75,14 +75,14 @@ public class RunningAppsAdapter extends MultiSelectionView.Adapter<MultiSelectio
     }
 
     void setDefaultList(@NonNull List<ProcessItem> processItems) {
-        synchronized (mLock) {
-            mProcessItems.clear();
-            for (ProcessItem processItem : processItems) {
-                if (processItem != null) {
-                    mProcessItems.add(processItem);
-                }
+        List<ProcessItem> next = new ArrayList<>(processItems.size());
+        for (ProcessItem processItem : processItems) {
+            if (processItem != null) {
+                next.add(processItem);
             }
-            notifyDataSetChanged();
+        }
+        synchronized (mLock) {
+            AdapterUtils.notifyDataSetChanged(this, mProcessItems, next);
         }
         notifySelectionChange();
     }
