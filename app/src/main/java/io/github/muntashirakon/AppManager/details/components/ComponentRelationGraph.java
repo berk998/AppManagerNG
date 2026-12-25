@@ -263,7 +263,13 @@ public final class ComponentRelationGraph {
     }
 
     private static boolean isHiddenGroup(@NonNull Node node, @NonNull Set<String> hiddenGroupTitles) {
-        return node.depth == 1 && node.kind == KIND_GROUP && hiddenGroupTitles.contains(node.title);
+        if (node.depth != 1 || node.kind != KIND_GROUP) return false;
+        // Group titles carry the shared value ("Общий процесс: com.example.app"), while chips
+        // store the relation-type label ("Общий процесс"), so match the label prefix.
+        for (String label : hiddenGroupTitles) {
+            if (node.title.equals(label) || node.title.startsWith(label + ": ")) return true;
+        }
+        return false;
     }
 
     private static boolean isUnderHiddenGroup(@NonNull List<Node> nodes, int index,

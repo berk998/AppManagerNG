@@ -38,7 +38,13 @@ android {
         externalNativeBuild {
             cmake {
                 arguments "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
+                // Fast local device builds compile only the phone's ABI; CI/release builds all ABIs.
+                def localAbi = project.findProperty('amngLocalAbi')?.toString()
+                if (localAbi) abiFilters localAbi
             }
+        }
+        if (project.findProperty('amngLocalAbi')) {
+            ndk { abiFilters project.findProperty('amngLocalAbi').toString() }
         }
         // Add build time to BuildConfig. Debug builds keep the historical wall-clock fallback
         // when a source timestamp is unavailable; release task graphs fail closed below.
@@ -140,8 +146,16 @@ android {
     splits {
         abi {
             reset()
-            include 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'
-            universalApk = true
+            // Local device builds can target a single ABI to skip 3 CMake/NDK native builds;
+            // CI and release builds keep all ABIs plus the universal APK.
+            def localAbi = project.findProperty('amngLocalAbi')?.toString()
+            if (localAbi) {
+                include localAbi
+                universalApk = false
+            } else {
+                include 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'
+                universalApk = true
+            }
         }
     }
     aaptOptions {
