@@ -9,23 +9,42 @@
     android:paddingTop="@dimen/padding_small"
     android:paddingBottom="@dimen/padding_small">
 
-    <com.google.android.material.textview.MaterialTextView
-        android:id="@+id/component_relations_hint"
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="@string/component_relations_tap_to_toggle"
-        android:textAppearance="?attr/textAppearanceBodySmall" />
+        android:orientation="vertical"
+        android:background="@drawable/component_relations_intro_background"
+        android:padding="@dimen/padding_small">
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/component_relations_intro"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/component_relations_intro"
+            android:textAppearance="?attr/textAppearanceBodySmall" />
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/component_relations_hint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/padding_small"
+            android:text="@string/component_relations_tap_to_toggle"
+            android:textAppearance="?attr/textAppearanceCaption" />
+
+    </LinearLayout>
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/component_relations_back"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/padding_small"
         android:text="@string/component_relations_back"
         android:visibility="gone" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/padding_small"
         android:orientation="horizontal"
         android:gravity="center_vertical">
 
@@ -36,51 +55,59 @@
             android:scrollbars="none">
 
             <com.google.android.material.chip.ChipGroup
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            app:singleLine="true">
-
-            <com.google.android.material.chip.Chip
-                android:id="@+id/component_relations_chip_process"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="@string/component_relations_same_process"
-                android:checkable="true"
-                android:checked="true" />
+                app:singleLine="true">
 
-            <com.google.android.material.chip.Chip
-                android:id="@+id/component_relations_chip_action"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/component_relations_shared_action"
-                android:checkable="true"
-                android:checked="true" />
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/component_relations_chip_process"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/component_relations_same_process"
+                    android:checkable="true"
+                    android:checked="true" />
 
-            <com.google.android.material.chip.Chip
-                android:id="@+id/component_relations_chip_category"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/component_relations_shared_category"
-                android:checkable="true"
-                android:checked="true" />
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/component_relations_chip_action"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/component_relations_shared_action"
+                    android:checkable="true"
+                    android:checked="true" />
 
-            <com.google.android.material.chip.Chip
-                android:id="@+id/component_relations_chip_authority"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/component_relations_shared_authority"
-                android:checkable="true"
-                android:checked="true" />
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/component_relations_chip_category"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/component_relations_shared_category"
+                    android:checkable="true"
+                    android:checked="true" />
 
-            <com.google.android.material.chip.Chip
-                android:id="@+id/component_relations_chip_scheme"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/component_relations_shared_scheme"
-                android:checkable="true"
-                android:checked="true" />
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/component_relations_chip_authority"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/component_relations_shared_authority"
+                    android:checkable="true"
+                    android:checked="true" />
 
-        </com.google.android.material.chip.ChipGroup>
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/component_relations_chip_scheme"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/component_relations_shared_scheme"
+                    android:checkable="true"
+                    android:checked="true" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/component_relations_chip_permission"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/component_relations_shared_permission"
+                    android:checkable="true"
+                    android:checked="true" />
+
+            </com.google.android.material.chip.ChipGroup>
 
         </HorizontalScrollView>
 
@@ -105,6 +132,7 @@
     <com.google.android.material.textfield.TextInputLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/padding_small"
         style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox.Dense"
         android:hint="@string/component_relations_search_hint">
 
@@ -117,17 +145,49 @@
 
     </com.google.android.material.textfield.TextInputLayout>
 
+    <com.google.android.material.chip.ChipGroup
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        app:chipSpacingVertical="0dp">
+
+        <com.google.android.material.chip.Chip
+            android:id="@+id/component_relations_filter_blocked"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/component_relations_filter_blocked"
+            android:checkable="true" />
+
+        <com.google.android.material.chip.Chip
+            android:id="@+id/component_relations_filter_exported"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/component_relations_filter_exported"
+            android:checkable="true" />
+
+        <com.google.android.material.chip.Chip
+            android:id="@+id/component_relations_sort"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content" />
+
+        <com.google.android.material.chip.Chip
+            android:id="@+id/component_relations_undo"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:visibility="gone" />
+
+    </com.google.android.material.chip.ChipGroup>
+
     <android.widget.ScrollView
         android:id="@+id/component_relations_scroll"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:fillViewport="false">
+        android:layout_height="200dp"
+        android:layout_marginTop="@dimen/padding_small"
+        android:fillViewport="true">
 
         <io.github.muntashirakon.AppManager.details.components.ComponentRelationTreeView
             android:id="@+id/component_relations_tree"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingTop="@dimen/padding_small" />
+            android:layout_height="wrap_content" />
 
     </android.widget.ScrollView>
 

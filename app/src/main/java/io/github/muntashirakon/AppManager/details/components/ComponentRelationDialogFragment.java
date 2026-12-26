@@ -14,8 +14,12 @@ import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
@@ -27,6 +31,7 @@ import androidx.lifecycle.ViewModelProvider;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.textfield.TextInputEditText;
 
 import androidx.lifecycle.Observer;
 
@@ -39,12 +44,19 @@ import java.util.Deque;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.List;
 
 import io.github.muntashirakon.AppManager.R;
 import io.github.muntashirakon.AppManager.compat.ActivityManagerCompat;
+import io.github.muntashirakon.AppManager.details.AppDetailsActivity;
 import io.github.muntashirakon.AppManager.details.AppDetailsFragment;
 import io.github.muntashirakon.AppManager.details.AppDetailsViewModel;
 import io.github.muntashirakon.AppManager.details.struct.AppDetailsComponentItem;
@@ -63,13 +75,67 @@ public class ComponentRelationDialogFragment extends DialogFragment {
 
     private static final String ARG_COMPONENT_NAME = "component";
     private static final String ARG_PROPERTY = "property";
+    private static final String STATE_ROOT = "root";
+    private static final String STATE_PROPERTY = "property";
+    private static final String STATE_ROOT_STACK = "root_stack";
+    private static final String STATE_SEARCH = "search";
+    private static final String STATE_HIDDEN = "hidden";
+    private static final String STATE_COLLAPSED = "collapsed";
+    private static final String STATE_BUDGET = "budget";
+    private static final String STATE_ONLY_BLOCKED = "only_blocked";
+    private static final String STATE_ONLY_EXPORTED = "only_exported";
+    private static final String STATE_SORT = "sort";
+    private static final String STATE_UNDO = "undo";
+
+    private static final int[] SORT_LABELS = {
+            R.string.component_relations_sort_order,
+            R.string.component_relations_sort_name,
+            R.string.component_relations_sort_type,
+            R.string.component_relations_sort_links,
+            R.string.component_relations_sort_blocked
+    };
+    private static final ComponentRelationGraph.SortMode[] SORT_MODES = {
+            ComponentRelationGraph.SortMode.ORDER,
+            ComponentRelationGraph.SortMode.NAME,
+            ComponentRelationGraph.SortMode.TYPE,
+            ComponentRelationGraph.SortMode.LINKS,
+            ComponentRelationGraph.SortMode.BLOCKED_FIRST
+    };
+
+    private static final class UndoTarget {
+        @NonNull final String name;
+        @AppDetailsFragment.Property final int property;
+        final boolean wasBlocked;
+
+        UndoTarget(@NonNull String name, @AppDetailsFragment.Property int property, boolean wasBlocked) {
+            this.name = name;
+            this.property = property;
+            this.wasBlocked = wasBlocked;
+        }
+    }
+
+    private static final class UndoEntry {
+        @NonNull final String label;
+        @NonNull final List<UndoTarget> targets;
+
+        UndoEntry(@NonNull String label, @NonNull List<UndoTarget> targets) {
+            this.label = label;
+            this.targets = targets;
+        }
+    }
 
     @Nullable private ComponentRelationTreeView mTreeView;
     @Nullable private TextView mEmptyView;
     @Nullable private TextView mChipExplanation;
     @Nullable private MaterialButton mBackButton;
+    @Nullable private Chip mUndoChip;
+    @Nullable private Chip mSortChip;
+    @Nullable private Chip mFilterBlockedChip;
+    @Nullable private Chip mFilterExportedChip;
     @Nullable private Context mAppContext;
+    @NonNull private List<ComponentRelationGraph.Node> mBuiltNodes = Collections.emptyList();
     @NonNull private List<ComponentRelationGraph.Node> mNodes = Collections.emptyList();
+    @NonNull private Map<String, List<ComponentRelationGraph.Node>> mGroupMembers = Collections.emptyMap();
     @Nullable private AppDetailsViewModel mViewModel;
     // Properties whose tab is expected to reload after a freeze toggle from the tree. The toggle
     // itself is applied asynchronously by the view model (executor + load() in its finally block),
@@ -83,14 +149,25 @@ public class ComponentRelationDialogFragment extends DialogFragment {
     // Relation-type chips hide whole groups without losing the current search/collapse state.
     @NonNull private final Set<String> mHiddenGroups = new HashSet<>();
     @NonNull private final Map<String, Integer> mRelationChips = new HashMap<>();
+    @NonNull private final Deque<UndoEntry> mUndoStack = new ArrayDeque<>();
     @NonNull private String mBuiltSignature = "";
     private int mReloadGeneration;
     @NonNull private String mSearchQuery = "";
+    private boolean mOnlyBlocked;
+    private boolean mOnlyExported;
+    @NonNull private ComponentRelationGraph.SortMode mSortMode = ComponentRelationGraph.SortMode.ORDER;
+    private int mLeafBudget = ComponentRelationGraph.MAX_LEAVES;
     // Last seen size of each tab list (ACTIVITIES/SERVICES/RECEIVERS/PROVIDERS): a change means a
     // tab finished loading (or refreshed) since the tree was built, so group counts are stale.
     @NonNull private final int[] mLastTabSizes = {-1, -1, -1, -1};
     private String mComponentName = "";
     @AppDetailsFragment.Property private int mProperty = AppDetailsFragment.ACTIVITIES;
+    @Nullable private TextInputEditText mImportInput;
+    private final Runnable mHideChipExplanation = () -> {
+        if (mChipExplanation != null) mChipExplanation.setVisibility(View.GONE);
+    };
+    private final ActivityResultLauncher<String> mImportFileLauncher = registerForActivityResult(
+            new ActivityResultContracts.GetContent(), this::onImportFileSelected);
 
     public static void show(@NonNull FragmentManager fragmentManager, @NonNull String componentName,
                             @AppDetailsFragment.Property int property) {
@@ -112,6 +189,7 @@ public class ComponentRelationDialogFragment extends DialogFragment {
         mProperty = args.getInt(ARG_PROPERTY, AppDetailsFragment.ACTIVITIES);
         if (componentName == null) throw new IllegalArgumentException("Missing component name");
         mComponentName = componentName;
+        if (savedInstanceState != null) restoreState(savedInstanceState);
 
         View view = View.inflate(context, R.layout.dialog_component_relations, null);
         mTreeView = view.findViewById(R.id.component_relations_tree);
@@ -120,6 +198,8 @@ public class ComponentRelationDialogFragment extends DialogFragment {
         MaterialButton helpButton = view.findViewById(R.id.component_relations_help);
         helpButton.setOnClickListener(v -> showRelationsHelpDialog(context));
         EditText searchView = view.findViewById(R.id.component_relations_search);
+        searchView.setText(mSearchQuery);
+        searchView.setSelection(searchView.length());
         searchView.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence text, int start, int before, int count) { }
@@ -149,6 +229,27 @@ public class ComponentRelationDialogFragment extends DialogFragment {
                 R.string.component_relations_shared_authority, R.string.component_relations_desc_authority);
         addRelationChip(view, R.id.component_relations_chip_scheme,
                 R.string.component_relations_shared_scheme, R.string.component_relations_desc_scheme);
+        addRelationChip(view, R.id.component_relations_chip_permission,
+                R.string.component_relations_shared_permission, R.string.component_relations_desc_permission);
+
+        mFilterBlockedChip = view.findViewById(R.id.component_relations_filter_blocked);
+        mFilterBlockedChip.setChecked(mOnlyBlocked);
+        mFilterBlockedChip.setOnCheckedChangeListener((button, checked) -> {
+            mOnlyBlocked = checked;
+            applyView();
+        });
+        mFilterExportedChip = view.findViewById(R.id.component_relations_filter_exported);
+        mFilterExportedChip.setChecked(mOnlyExported);
+        mFilterExportedChip.setOnCheckedChangeListener((button, checked) -> {
+            mOnlyExported = checked;
+            applyView();
+        });
+        mSortChip = view.findViewById(R.id.component_relations_sort);
+        updateSortChip();
+        mSortChip.setOnClickListener(v -> showSortDialog(context));
+        mUndoChip = view.findViewById(R.id.component_relations_undo);
+        mUndoChip.setOnClickListener(v -> showUndoMenu(context));
+        updateUndoChip();
 
         AppDetailsViewModel viewModel = new ViewModelProvider(requireActivity()).get(AppDetailsViewModel.class);
         mViewModel = viewModel;
@@ -169,6 +270,11 @@ public class ComponentRelationDialogFragment extends DialogFragment {
             viewModel.get(property).observeForever(observer);
         }
         mTreeView.setOnNodeClickListener(node -> {
+            if (node.expandTarget != null) {
+                mLeafBudget += ComponentRelationGraph.EXPAND_STEP;
+                reload(viewModel, true);
+                return;
+            }
             if (viewModel.isExternalApk()) return;
             if (node.kind == ComponentRelationGraph.KIND_GROUP) {
                 // A plain tap on a group header just collapses/expands it; the batch freeze/unfreeze
@@ -189,6 +295,10 @@ public class ComponentRelationDialogFragment extends DialogFragment {
                 actions.add(context.getString(R.string.component_relations_why_launched));
                 codes.add(2);
             }
+            actions.add(context.getString(R.string.component_relations_open_component));
+            codes.add(3);
+            actions.add(context.getString(R.string.component_relations_compare));
+            codes.add(4);
             new MaterialAlertDialogBuilder(context)
                     .setTitle(node.title)
                     .setItems(actions.toArray(new String[0]), (dialog, which) -> {
@@ -201,6 +311,10 @@ public class ComponentRelationDialogFragment extends DialogFragment {
                             reload(viewModel, true);
                         } else if (code == 1) {
                             confirmToggle(context, viewModel, node);
+                        } else if (code == 3) {
+                            openComponentOnTab(context, viewModel, node);
+                        } else if (code == 4) {
+                            showCompareDialog(context, viewModel, node);
                         } else {
                             showStartReasons(context, node);
                         }
@@ -225,6 +339,7 @@ public class ComponentRelationDialogFragment extends DialogFragment {
         for (int property : allProperties) {
             viewModel.load(property);
         }
+        updateBackButton();
         reload(viewModel, true);
         return new MaterialAlertDialogBuilder(context)
                 .setTitle(R.string.component_relations)
@@ -234,14 +349,93 @@ public class ComponentRelationDialogFragment extends DialogFragment {
                 .create();
     }
 
+    @Override
+    public void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putString(STATE_ROOT, mComponentName);
+        outState.putInt(STATE_PROPERTY, mProperty);
+        outState.putString(STATE_SEARCH, mSearchQuery);
+        outState.putStringArrayList(STATE_HIDDEN, new ArrayList<>(mHiddenGroups));
+        outState.putStringArrayList(STATE_COLLAPSED, new ArrayList<>(mCollapsedGroups));
+        outState.putInt(STATE_BUDGET, mLeafBudget);
+        outState.putBoolean(STATE_ONLY_BLOCKED, mOnlyBlocked);
+        outState.putBoolean(STATE_ONLY_EXPORTED, mOnlyExported);
+        outState.putString(STATE_SORT, mSortMode.name());
+        ArrayList<String> roots = new ArrayList<>();
+        for (String[] entry : mRootStack) {
+            roots.add(entry[0] + "\u0001" + entry[1]);
+        }
+        outState.putStringArrayList(STATE_ROOT_STACK, roots);
+        ArrayList<String> undo = new ArrayList<>();
+        for (UndoEntry entry : mUndoStack) {
+            StringBuilder encoded = new StringBuilder(entry.label);
+            for (UndoTarget target : entry.targets) {
+                encoded.append('\u0002').append(target.name).append('\u0001')
+                        .append(target.property).append('\u0001').append(target.wasBlocked ? 1 : 0);
+            }
+            undo.add(encoded.toString());
+        }
+        outState.putStringArrayList(STATE_UNDO, undo);
+    }
+
+    private void restoreState(@NonNull Bundle state) {
+        String root = state.getString(STATE_ROOT);
+        if (root != null && !root.isEmpty()) mComponentName = root;
+        mProperty = state.getInt(STATE_PROPERTY, mProperty);
+        mSearchQuery = state.getString(STATE_SEARCH, "");
+        List<String> hidden = state.getStringArrayList(STATE_HIDDEN);
+        if (hidden != null) mHiddenGroups.addAll(hidden);
+        List<String> collapsed = state.getStringArrayList(STATE_COLLAPSED);
+        if (collapsed != null) mCollapsedGroups.addAll(collapsed);
+        mLeafBudget = Math.max(ComponentRelationGraph.MAX_LEAVES,
+                state.getInt(STATE_BUDGET, ComponentRelationGraph.MAX_LEAVES));
+        mOnlyBlocked = state.getBoolean(STATE_ONLY_BLOCKED, false);
+        mOnlyExported = state.getBoolean(STATE_ONLY_EXPORTED, false);
+        try {
+            mSortMode = ComponentRelationGraph.SortMode.valueOf(
+                    state.getString(STATE_SORT, ComponentRelationGraph.SortMode.ORDER.name()));
+        } catch (IllegalArgumentException ignored) {
+            mSortMode = ComponentRelationGraph.SortMode.ORDER;
+        }
+        List<String> roots = state.getStringArrayList(STATE_ROOT_STACK);
+        if (roots != null) {
+            for (String encoded : roots) {
+                String[] parts = encoded.split("\u0001", -1);
+                if (parts.length == 2) mRootStack.add(new String[]{parts[0], parts[1]});
+            }
+        }
+        List<String> undo = state.getStringArrayList(STATE_UNDO);
+        if (undo != null) {
+            for (String encoded : undo) {
+                String[] parts = encoded.split("\u0002", -1);
+                if (parts.length < 2) continue;
+                List<UndoTarget> targets = new ArrayList<>();
+                for (int i = 1; i < parts.length; i++) {
+                    String[] fields = parts[i].split("\u0001", -1);
+                    if (fields.length != 3) continue;
+                    try {
+                        targets.add(new UndoTarget(fields[0], Integer.parseInt(fields[1]),
+                                "1".equals(fields[2])));
+                    } catch (NumberFormatException ignored) {
+                        // Skip a malformed entry instead of losing the whole history.
+                    }
+                }
+                if (!targets.isEmpty()) mUndoStack.add(new UndoEntry(parts[0], targets));
+            }
+        }
+    }
+
     private void confirmToggle(@NonNull Context context, @NonNull AppDetailsViewModel viewModel,
                                @NonNull ComponentRelationGraph.Node node) {
         if (node.item == null) return;
         int message = node.blocked ? R.string.component_relations_unfreeze_confirm
                 : R.string.component_relations_freeze_confirm;
+        List<UndoTarget> targets = Collections.singletonList(
+                new UndoTarget(node.item.name, node.property, node.blocked));
+        String preview = buildPreview(context, viewModel, targets, !node.blocked);
         new MaterialAlertDialogBuilder(context)
                 .setTitle(R.string.component_relations)
-                .setMessage(context.getString(message, node.item.name))
+                .setMessage(context.getString(message, node.item.name) + preview)
                 .setPositiveButton(android.R.string.ok, (dialog, which) -> {
                     RuleType type = ruleTypeFor(node.property);
                     String status = node.blocked ? ComponentRule.COMPONENT_TO_BE_DEFAULTED
@@ -251,6 +445,7 @@ public class ComponentRelationDialogFragment extends DialogFragment {
                     // onCreateDialog rebuilds the tree from those fresh values (blocked badge follows
                     // at once, no second tap needed).
                     mPendingToggleProperties.add(node.property);
+                    recordUndo(context, !node.blocked, targets);
                     viewModel.updateRulesForComponent(node.item, type, status);
                 })
                 .setNegativeButton(R.string.close, null)
@@ -262,6 +457,7 @@ public class ComponentRelationDialogFragment extends DialogFragment {
         if (chip == null) return;
         String groupLabel = getString(labelRes);
         mRelationChips.put(groupLabel, chipId);
+        chip.setChecked(!mHiddenGroups.contains(groupLabel));
         chip.setOnCheckedChangeListener((button, checked) -> {
             if (checked) mHiddenGroups.remove(groupLabel);
             else mHiddenGroups.add(groupLabel);
@@ -281,6 +477,10 @@ public class ComponentRelationDialogFragment extends DialogFragment {
                 : R.string.component_relations_chip_state_hidden);
         mChipExplanation.setText(getString(labelRes) + " — " + getString(descRes) + " (" + state + ")");
         mChipExplanation.setVisibility(View.VISIBLE);
+        // Keep the control area compact: the explanation disappears on its own so it never pushes
+        // the tree out of view while the user explores chips.
+        mChipExplanation.removeCallbacks(mHideChipExplanation);
+        mChipExplanation.postDelayed(mHideChipExplanation, 5000);
     }
 
     private void showRelationsHelpDialog(@NonNull Context context) {
@@ -290,11 +490,17 @@ public class ComponentRelationDialogFragment extends DialogFragment {
                 {R.string.component_relations_shared_category, R.string.component_relations_desc_category},
                 {R.string.component_relations_shared_authority, R.string.component_relations_desc_authority},
                 {R.string.component_relations_shared_scheme, R.string.component_relations_desc_scheme},
+                {R.string.component_relations_shared_permission, R.string.component_relations_desc_permission},
         };
         StringBuilder body = new StringBuilder();
-        body.append(context.getString(R.string.component_relations_help_purpose)).append("\n")
+        body.append(context.getString(R.string.component_relations_intro)).append("\n\n")
+                .append(context.getString(R.string.component_relations_help_purpose)).append("\n")
                 .append(context.getString(R.string.component_relations_help_freeze)).append("\n\n")
                 .append(context.getString(R.string.component_relations_help_tree)).append("\n\n")
+                .append(context.getString(R.string.component_relations_help_how_title)).append("\n")
+                .append(context.getString(R.string.component_relations_help_how)).append("\n\n")
+                .append(context.getString(R.string.component_relations_help_undo)).append("\n")
+                .append(context.getString(R.string.component_relations_help_actions)).append("\n\n")
                 .append(context.getString(R.string.component_relations_help_caution)).append("\n\n")
                 .append(context.getString(R.string.component_relations_help_types_title));
         for (int[] entry : entries) {
@@ -309,6 +515,171 @@ public class ComponentRelationDialogFragment extends DialogFragment {
                 .show();
     }
 
+    private void showSortDialog(@NonNull Context context) {
+        String[] labels = new String[SORT_LABELS.length];
+        for (int i = 0; i < SORT_LABELS.length; i++) labels[i] = context.getString(SORT_LABELS[i]);
+        int current = Arrays.asList(SORT_MODES).indexOf(mSortMode);
+        new MaterialAlertDialogBuilder(context)
+                .setTitle(R.string.component_relations_sort_title)
+                .setSingleChoiceItems(labels, Math.max(0, current), (dialog, which) -> {
+                    mSortMode = SORT_MODES[which];
+                    updateSortChip();
+                    refreshSorted();
+                    dialog.dismiss();
+                })
+                .setNegativeButton(R.string.close, null)
+                .show();
+    }
+
+    private void updateSortChip() {
+        if (mSortChip == null || mAppContext == null) return;
+        int index = Math.max(0, Arrays.asList(SORT_MODES).indexOf(mSortMode));
+        mSortChip.setText(mAppContext.getString(R.string.component_relations_sort_chip,
+                mAppContext.getString(SORT_LABELS[index])));
+    }
+
+    private void showUndoMenu(@NonNull Context context) {
+        UndoEntry last = mUndoStack.peekFirst();
+        if (last == null) return;
+        Set<String> unique = new HashSet<>();
+        for (UndoEntry entry : mUndoStack) {
+            for (UndoTarget target : entry.targets) unique.add(target.property + ":" + target.name);
+        }
+        String[] actions = {
+                context.getString(R.string.component_relations_undo_last, last.label),
+                context.getString(R.string.component_relations_undo_all, unique.size())
+        };
+        new MaterialAlertDialogBuilder(context)
+                .setTitle(R.string.component_relations)
+                .setItems(actions, (dialog, which) -> {
+                    if (which == 0) {
+                        confirmUndo(context, last.targets, false);
+                    } else {
+                        Map<String, UndoTarget> merged = new LinkedHashMap<>();
+                        for (UndoEntry entry : mUndoStack) {
+                            for (UndoTarget target : entry.targets) {
+                                merged.putIfAbsent(target.property + ":" + target.name, target);
+                            }
+                        }
+                        confirmUndo(context, new ArrayList<>(merged.values()), true);
+                    }
+                })
+                .setNegativeButton(R.string.close, null)
+                .show();
+    }
+
+    private void confirmUndo(@NonNull Context context, @NonNull List<UndoTarget> targets, boolean all) {
+        if (targets.isEmpty()) return;
+        new MaterialAlertDialogBuilder(context)
+                .setTitle(R.string.component_relations)
+                .setMessage(context.getString(R.string.component_relations_undo_confirm, targets.size()))
+                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
+                    if (mViewModel == null) return;
+                    int applied = 0;
+                    for (UndoTarget target : targets) {
+                        AppDetailsComponentItem item = findComponent(mViewModel, target.name, target.property);
+                        if (item == null || item.isBlocked() == target.wasBlocked) continue;
+                        // Restore the state recorded before the operation: wasBlocked=true means the
+                        // component is frozen again, wasBlocked=false means it is unfrozen.
+                        String status = target.wasBlocked ? Prefs.Blocking.getDefaultBlockingMethod()
+                                : ComponentRule.COMPONENT_TO_BE_DEFAULTED;
+                        mPendingToggleProperties.add(target.property);
+                        mViewModel.updateRulesForComponent(item, ruleTypeFor(target.property), status);
+                        applied++;
+                    }
+                    // Clear the history that was actually reverted (or all of it for "revert all").
+                    if (applied > 0) {
+                        if (all) mUndoStack.clear();
+                        else mUndoStack.pollFirst();
+                        updateUndoChip();
+                    }
+                })
+                .setNegativeButton(R.string.close, null)
+                .show();
+    }
+
+    private void updateUndoChip() {
+        if (mUndoChip == null || mAppContext == null) return;
+        UndoEntry last = mUndoStack.peekFirst();
+        if (last == null) {
+            mUndoChip.setVisibility(View.GONE);
+        } else {
+            mUndoChip.setText(mAppContext.getString(R.string.component_relations_undo, last.targets.size()));
+            mUndoChip.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void recordUndo(@NonNull Context context, boolean freeze, @NonNull List<UndoTarget> targets) {
+        if (targets.isEmpty()) return;
+        int res = freeze ? R.string.component_relations_undo_op_freeze
+                : R.string.component_relations_undo_op_unfreeze;
+        mUndoStack.addFirst(new UndoEntry(context.getString(res, targets.size()), targets));
+        updateUndoChip();
+    }
+
+    /** Plain-language facts shown in the freeze confirmation before anything is changed. */
+    @NonNull
+    private String buildPreview(@NonNull Context context, @NonNull AppDetailsViewModel viewModel,
+                                @NonNull List<UndoTarget> targets, boolean freeze) {
+        if (targets.isEmpty()) return "";
+        StringBuilder out = new StringBuilder("\n");
+        int exported = 0;
+        boolean entryPoint = false;
+        Map<String, AppDetailsViewModel.ComponentIntentDetails> details = viewModel.getComponentIntentDetails();
+        for (UndoTarget target : targets) {
+            AppDetailsComponentItem item = findComponent(viewModel, target.name, target.property);
+            if (item == null) continue;
+            if (item.item.exported) exported++;
+            AppDetailsViewModel.ComponentIntentDetails info = details.get(target.name);
+            if (info != null && (info.actions.contains(Intent.ACTION_MAIN)
+                    || info.categories.contains(Intent.CATEGORY_LAUNCHER)
+                    || info.categories.contains(Intent.CATEGORY_DEFAULT))) {
+                entryPoint = true;
+            }
+        }
+        if (exported > 0) {
+            out.append('\n').append(context.getString(R.string.component_relations_preview_exported, exported));
+        }
+        if (freeze && entryPoint) {
+            out.append('\n').append(context.getString(R.string.component_relations_preview_entry));
+        }
+        if (freeze) {
+            out.append('\n').append(context.getString(R.string.component_relations_preview_risk));
+        }
+        if (targets.size() > 1) {
+            out.append('\n');
+            int limit = Math.min(10, targets.size());
+            for (int i = 0; i < limit; i++) {
+                if (i > 0) out.append(", ");
+                out.append(simpleName(targets.get(i).name));
+            }
+            if (targets.size() > limit) {
+                out.append('\n').append(context.getString(R.string.component_relations_preview_more,
+                        targets.size() - limit));
+            }
+        }
+        return out.toString();
+    }
+
+    @Nullable
+    private static AppDetailsComponentItem findComponent(@NonNull AppDetailsViewModel viewModel,
+                                                         @NonNull String name, int property) {
+        List<AppDetailsItem<?>> values = viewModel.get(property).getValue();
+        if (values == null) return null;
+        for (AppDetailsItem<?> value : values) {
+            if (value instanceof AppDetailsComponentItem && name.equals(((AppDetailsComponentItem) value).name)) {
+                return (AppDetailsComponentItem) value;
+            }
+        }
+        return null;
+    }
+
+    @NonNull
+    private static String simpleName(@NonNull String name) {
+        int dot = name.lastIndexOf('.');
+        return dot < 0 || dot == name.length() - 1 ? name : name.substring(dot + 1);
+    }
+
     private void updateBackButton() {
         if (mBackButton != null) {
             mBackButton.setVisibility(mRootStack.isEmpty() ? View.GONE : View.VISIBLE);
@@ -320,21 +691,15 @@ public class ComponentRelationDialogFragment extends DialogFragment {
         applyView();
     }
 
-private void onGroupClick(@NonNull Context context, @NonNull AppDetailsViewModel viewModel,
+    private void onGroupClick(@NonNull Context context, @NonNull AppDetailsViewModel viewModel,
                               @NonNull ComponentRelationGraph.Node group) {
-        int groupIndex = -1;
-        for (int i = 0; i < mNodes.size(); i++) {
-            ComponentRelationGraph.Node candidate = mNodes.get(i);
-            if (candidate.depth == 1 && candidate.kind == ComponentRelationGraph.KIND_GROUP
-                    && candidate.title.equals(group.title)) {
-                groupIndex = i;
-                break;
-            }
-        }
-        if (groupIndex < 0) return;
+        // Full group membership, including rows hidden by the display budget, so that "Freeze all (N)"
+        // covers exactly what the group header announces.
+        List<ComponentRelationGraph.Node> candidates = mGroupMembers.get(group.title);
+        if (candidates == null || candidates.isEmpty()) return;
         List<ComponentRelationGraph.Node> members = new ArrayList<>();
-        for (ComponentRelationGraph.Node node : mNodes) {
-            if (node.parent == groupIndex && node.item != null) members.add(node);
+        for (ComponentRelationGraph.Node member : candidates) {
+            if (member.item != null) members.add(member);
         }
         if (members.isEmpty()) return;
         int blockedCount = 0;
@@ -352,38 +717,253 @@ private void onGroupClick(@NonNull Context context, @NonNull AppDetailsViewModel
             actions.add(context.getString(R.string.component_relations_unfreeze_all, blockedCount));
             codes.add(2);
         }
+        actions.add(context.getString(R.string.component_relations_export_group_rules));
+        codes.add(3);
+        if (!viewModel.isExternalApk()) {
+            actions.add(context.getString(R.string.component_relations_import_group_rules));
+            codes.add(4);
+        }
         new MaterialAlertDialogBuilder(context)
                 .setTitle(group.title)
-                .setItems(actions.toArray(new String[0]), (dialog, which) ->
-                        confirmToggleAll(context, viewModel, members, codes.get(which) == 1))
+                .setItems(actions.toArray(new String[0]), (dialog, which) -> {
+                    int code = codes.get(which);
+                    if (code == 3) exportGroupRules(context, viewModel, group.title, members);
+                    else if (code == 4) showImportGroupRulesDialog(context, viewModel, group.title, members);
+                    else confirmToggleAll(context, viewModel, members, code == 1);
+                })
                 .setNegativeButton(R.string.close, null)
                 .show();
     }
 
     private void confirmToggleAll(@NonNull Context context, @NonNull AppDetailsViewModel viewModel,
                                   @NonNull List<ComponentRelationGraph.Node> members, boolean freeze) {
-        List<ComponentRelationGraph.Node> targets = new ArrayList<>();
+        List<UndoTarget> targets = new ArrayList<>();
         for (ComponentRelationGraph.Node member : members) {
-            if (member.item != null && member.blocked != freeze) targets.add(member);
+            if (member.item != null && member.blocked != freeze) {
+                targets.add(new UndoTarget(member.item.name, member.property, member.blocked));
+            }
         }
         if (targets.isEmpty()) return;
         int message = freeze ? R.string.component_relations_freeze_all_confirm
                 : R.string.component_relations_unfreeze_all_confirm;
+        String preview = buildPreview(context, viewModel, targets, freeze);
         new MaterialAlertDialogBuilder(context)
                 .setTitle(R.string.component_relations)
-                .setMessage(context.getString(message, targets.size()))
+                .setMessage(context.getString(message, targets.size()) + preview)
                 .setPositiveButton(android.R.string.ok, (dialog, which) -> {
                     String status = freeze ? Prefs.Blocking.getDefaultBlockingMethod()
                             : ComponentRule.COMPONENT_TO_BE_DEFAULTED;
-                    for (ComponentRelationGraph.Node target : targets) {
-                        if (target.item == null) continue;
+                    for (UndoTarget target : targets) {
+                        AppDetailsComponentItem item = findComponent(viewModel, target.name, target.property);
+                        if (item == null) continue;
                         mPendingToggleProperties.add(target.property);
-                        viewModel.updateRulesForComponent(target.item,
+                        viewModel.updateRulesForComponent(item,
                                 ruleTypeFor(target.property), status);
                     }
+                    recordUndo(context, freeze, targets);
                 })
                 .setNegativeButton(R.string.close, null)
                 .show();
+    }
+
+    private void openComponentOnTab(@NonNull Context context, @NonNull AppDetailsViewModel viewModel,
+                                    @NonNull ComponentRelationGraph.Node node) {
+        if (node.item == null) return;
+        String packageName = node.item.item.packageName;
+        if (packageName == null) return;
+        dismiss();
+        context.startActivity(AppDetailsActivity.getIntentForComponent(context, packageName,
+                viewModel.getUserId(), node.property, node.item.name));
+    }
+
+    private void showCompareDialog(@NonNull Context context, @NonNull AppDetailsViewModel viewModel,
+                                   @NonNull ComponentRelationGraph.Node node) {
+        if (node.item == null) return;
+        final String firstRoot = mComponentName;
+        final int firstProperty = mProperty;
+        final String secondRoot = node.item.name;
+        final int secondProperty = node.property;
+        List<AppDetailsItem<?>> activities = snapshot(viewModel, AppDetailsFragment.ACTIVITIES);
+        List<AppDetailsItem<?>> services = snapshot(viewModel, AppDetailsFragment.SERVICES);
+        List<AppDetailsItem<?>> receivers = snapshot(viewModel, AppDetailsFragment.RECEIVERS);
+        List<AppDetailsItem<?>> providers = snapshot(viewModel, AppDetailsFragment.PROVIDERS);
+        AppDetailsComponentItem firstItem = findRootInLists(activities, services, receivers,
+                providers, firstRoot, firstProperty);
+        AppDetailsComponentItem secondItem = findRootInLists(activities, services, receivers,
+                providers, secondRoot, secondProperty);
+        ThreadUtils.postOnBackgroundThread(() -> {
+            ComponentRelationGraph.Graph first = buildGraph(viewModel, activities, services, receivers,
+                    providers, firstItem, firstProperty, mLeafBudget);
+            ComponentRelationGraph.Graph second = buildGraph(viewModel, activities, services, receivers,
+                    providers, secondItem, secondProperty, mLeafBudget);
+            ComponentRelationGraph.GroupDiff diff = ComponentRelationGraph.groupDiff(first, second);
+            ThreadUtils.postOnMainThread(() -> {
+                if (!isAdded()) return;
+                showCompareResult(context, viewModel, firstRoot, secondRoot, secondProperty,
+                        diff.common, diff.onlyFirst, diff.onlySecond);
+            });
+        });
+    }
+
+    private void showCompareResult(@NonNull Context context, @NonNull AppDetailsViewModel viewModel,
+                                   @NonNull String firstRoot, @NonNull String secondRoot,
+                                   @AppDetailsFragment.Property int secondProperty,
+                                   @NonNull List<String> common, @NonNull List<String> onlyFirst,
+                                   @NonNull List<String> onlySecond) {
+        String firstLabel = simpleName(firstRoot);
+        String secondLabel = simpleName(secondRoot);
+        StringBuilder body = new StringBuilder();
+        if (common.isEmpty() && onlyFirst.isEmpty() && onlySecond.isEmpty()) {
+            body.append(context.getString(R.string.component_relations_compare_empty));
+        } else {
+            appendCompareSection(body, context.getString(R.string.component_relations_compare_common,
+                    common.size()), common);
+            appendCompareSection(body, context.getString(R.string.component_relations_compare_only_first,
+                    firstLabel, onlyFirst.size()), onlyFirst);
+            appendCompareSection(body, context.getString(R.string.component_relations_compare_only_second,
+                    secondLabel, onlySecond.size()), onlySecond);
+        }
+        new MaterialAlertDialogBuilder(context)
+                .setTitle(R.string.component_relations_compare_title)
+                .setMessage(body.toString())
+                .setPositiveButton(R.string.close, null)
+                .setNeutralButton(context.getString(R.string.component_relations_compare_open, secondLabel),
+                        (dialog, which) -> {
+                            mRootStack.push(new String[]{mComponentName, String.valueOf(mProperty)});
+                            mComponentName = secondRoot;
+                            mProperty = secondProperty;
+                            updateBackButton();
+                            reload(viewModel, true);
+                        })
+                .show();
+    }
+
+    private static void appendCompareSection(@NonNull StringBuilder out, @NonNull String title,
+                                             @NonNull List<String> items) {
+        if (out.length() > 0) out.append("\n\n");
+        out.append(title);
+        for (String item : items) out.append('\n').append("• ").append(item);
+    }
+
+    private void exportGroupRules(@NonNull Context context, @NonNull AppDetailsViewModel viewModel,
+                                  @NonNull String groupTitle, @NonNull List<ComponentRelationGraph.Node> members) {
+        StringBuilder text = new StringBuilder();
+        for (ComponentRelationGraph.Node member : members) {
+            if (member.item == null) continue;
+            AppDetailsComponentItem item = findComponent(viewModel, member.item.name, member.property);
+            if (item == null) continue;
+            String status = ComponentRelationsRules.statusFor(item.getRule(), member.blocked,
+                    Prefs.Blocking.getDefaultBlockingMethod(), ComponentRule.COMPONENT_TO_BE_DEFAULTED);
+            text.append(new ComponentRule(item.item.packageName, item.name,
+                    ruleTypeFor(member.property), status).flattenToString(true)).append('\n');
+        }
+        if (text.length() == 0) return;
+        String title = context.getString(R.string.component_relations_export_title, groupTitle);
+        Intent intent = new Intent(Intent.ACTION_SEND)
+                .setType("text/plain")
+                .putExtra(Intent.EXTRA_SUBJECT, title)
+                .putExtra(Intent.EXTRA_TEXT, text.toString());
+        context.startActivity(Intent.createChooser(intent, title));
+    }
+
+    private void showImportGroupRulesDialog(@NonNull Context context, @NonNull AppDetailsViewModel viewModel,
+                                            @NonNull String groupTitle,
+                                            @NonNull List<ComponentRelationGraph.Node> members) {
+        LinearLayout container = new LinearLayout(context);
+        container.setOrientation(LinearLayout.VERTICAL);
+        int padding = Math.round(16 * context.getResources().getDisplayMetrics().density);
+        container.setPadding(padding, 0, padding, 0);
+        TextInputEditText input = new TextInputEditText(context);
+        input.setHint(R.string.component_relations_import_hint);
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        input.setMinLines(4);
+        input.setMaxLines(8);
+        container.addView(input, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        MaterialButton chooseFile = new MaterialButton(context);
+        chooseFile.setText(R.string.component_relations_import_choose_file);
+        chooseFile.setOnClickListener(v -> {
+            mImportInput = input;
+            mImportFileLauncher.launch("text/plain");
+        });
+        container.addView(chooseFile, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        AlertDialog dialog = new MaterialAlertDialogBuilder(context)
+                .setTitle(context.getString(R.string.component_relations_import_title, groupTitle))
+                .setView(container)
+                .setPositiveButton(android.R.string.ok,
+                        (d, which) -> applyImportedRules(context, viewModel, groupTitle, members,
+                                input.getText() == null ? "" : input.getText().toString()))
+                .setNegativeButton(R.string.close, null)
+                .create();
+        dialog.setOnDismissListener(d -> mImportInput = null);
+        dialog.show();
+    }
+
+    private void onImportFileSelected(@Nullable android.net.Uri uri) {
+        TextInputEditText input = mImportInput;
+        Context context = mAppContext;
+        if (uri == null || input == null || context == null) return;
+        ThreadUtils.postOnBackgroundThread(() -> {
+            StringBuilder text = new StringBuilder();
+            try (InputStream stream = context.getContentResolver().openInputStream(uri);
+                 BufferedReader reader = stream == null ? null
+                         : new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                if (reader != null) {
+                    String line;
+                    while ((line = reader.readLine()) != null) text.append(line).append('\n');
+                }
+            } catch (IOException ignored) {
+                // Treat an unreadable file as empty; the user sees the "no rules" message.
+            }
+            String result = text.toString();
+            ThreadUtils.postOnMainThread(() -> {
+                if (isAdded() && mImportInput == input) input.setText(result);
+            });
+        });
+    }
+
+    private void applyImportedRules(@NonNull Context context, @NonNull AppDetailsViewModel viewModel,
+                                    @NonNull String groupTitle,
+                                    @NonNull List<ComponentRelationGraph.Node> members,
+                                    @NonNull String text) {
+        String packageName = null;
+        Map<String, Integer> allowed = new HashMap<>();
+        for (ComponentRelationGraph.Node member : members) {
+            if (member.item == null) continue;
+            if (packageName == null) packageName = member.item.item.packageName;
+            allowed.put(ruleTypeFor(member.property).name() + ":" + member.item.name, member.property);
+        }
+        if (packageName == null) return;
+        ComponentRelationsRules.ParseResult parsed = ComponentRelationsRules.parse(
+                text, packageName, allowed.keySet());
+        int applied = 0;
+        int skipped = parsed.skipped;
+        Map<String, UndoTarget> undo = new LinkedHashMap<>();
+        for (ComponentRule entry : parsed.rules) {
+            String key = ComponentRelationsRules.key(entry.type.name(), entry.name);
+            Integer property = allowed.get(key);
+            AppDetailsComponentItem item = property == null ? null
+                    : findComponent(viewModel, entry.name, property);
+            if (item == null) {
+                skipped++;
+                continue;
+            }
+            undo.putIfAbsent(key, new UndoTarget(entry.name, property, item.isBlocked()));
+            mPendingToggleProperties.add(property);
+            viewModel.updateRulesForComponent(item, entry.type, entry.getComponentStatus());
+            applied++;
+        }
+        if (applied > 0) {
+            mUndoStack.addFirst(new UndoEntry(context.getString(
+                    R.string.component_relations_undo_op_import, applied), new ArrayList<>(undo.values())));
+            updateUndoChip();
+        }
+        int message = applied == 0 && skipped == 0
+                ? R.string.component_relations_import_empty : R.string.component_relations_import_result;
+        Toast.makeText(context, context.getString(message, applied, skipped), Toast.LENGTH_SHORT).show();
     }
 
     private void showStartReasons(@NonNull Context context, @NonNull ComponentRelationGraph.Node node) {
@@ -473,7 +1053,7 @@ private void onGroupClick(@NonNull Context context, @NonNull AppDetailsViewModel
                     : timestamps.get(ApplicationStartInfo.START_TIMESTAMP_LAUNCH);
             if (launch != null) {
                 long wall = wallTimeFromStartTimestamp(launch, nowWall, nowMono);
-                if (wall > 0) out.append(" \u00b7 ").append(format.format(new Date(wall)));
+                if (wall > 0) out.append(" · ").append(format.format(new Date(wall)));
             }
             if (++shown >= 10) break;
         }
@@ -558,6 +1138,10 @@ private void onGroupClick(@NonNull Context context, @NonNull AppDetailsViewModel
         mPendingToggleProperties.clear();
         mRootStack.clear();
         mHiddenGroups.clear();
+        mCollapsedGroups.clear();
+        mUndoStack.clear();
+        mImportInput = null;
+        if (mChipExplanation != null) mChipExplanation.removeCallbacks(mHideChipExplanation);
         mRelationChips.clear();
         mBuiltSignature = "";
         mReloadGeneration++;
@@ -571,76 +1155,114 @@ private void onGroupClick(@NonNull Context context, @NonNull AppDetailsViewModel
         List<AppDetailsItem<?>> services = snapshot(viewModel, AppDetailsFragment.SERVICES);
         List<AppDetailsItem<?>> receivers = snapshot(viewModel, AppDetailsFragment.RECEIVERS);
         List<AppDetailsItem<?>> providers = snapshot(viewModel, AppDetailsFragment.PROVIDERS);
-        String signature = mComponentName + "|" + mProperty + "|"
+        String signature = mComponentName + "|" + mProperty + "|" + mLeafBudget + "|"
                 + activities.size() + "," + services.size() + "," + receivers.size() + "," + providers.size();
         if (!force && signature.equals(mBuiltSignature)) {
             applyView();
             return;
         }
         final int generation = ++mReloadGeneration;
-        List<AppDetailsItem<?>> rootPropertyItems;
-        switch (mProperty) {
-            case AppDetailsFragment.SERVICES: rootPropertyItems = services; break;
-            case AppDetailsFragment.RECEIVERS: rootPropertyItems = receivers; break;
-            case AppDetailsFragment.PROVIDERS: rootPropertyItems = providers; break;
-            case AppDetailsFragment.ACTIVITIES:
-            default: rootPropertyItems = activities; break;
-        }
-        AppDetailsComponentItem root = null;
-        for (AppDetailsItem<?> item : rootPropertyItems) {
-            if (item instanceof AppDetailsComponentItem && mComponentName.equals(item.name)) {
-                root = (AppDetailsComponentItem) item;
-                break;
-            }
-        }
-        if (root == null) {
-            showNodes(Collections.emptyList());
+        AppDetailsComponentItem root = findRootInLists(activities, services, receivers, providers,
+                mComponentName, mProperty);
+        if (root == null || mAppContext == null) {
+            showNodes(Collections.emptyList(), Collections.emptyMap());
             return;
         }
-        Context context = mAppContext;
-        if (context == null) return;
         final AppDetailsComponentItem rootItem = root;
+        ThreadUtils.postOnBackgroundThread(() -> {
+            ComponentRelationGraph.Graph graph = buildGraph(viewModel, activities, services, receivers,
+                    providers, rootItem, mProperty, mLeafBudget);
+            if (generation != mReloadGeneration) return; // a newer tab/root won; drop stale result
+            ThreadUtils.postOnMainThread(() -> {
+                if (isAdded() && generation == mReloadGeneration) {
+                    mBuiltSignature = signature;
+                    showNodes(graph.nodes, graph.groupMembers);
+                }
+            });
+        });
+    }
+
+    @Nullable
+    private static AppDetailsComponentItem findRootInLists(@NonNull List<AppDetailsItem<?>> activities,
+                                                           @NonNull List<AppDetailsItem<?>> services,
+                                                           @NonNull List<AppDetailsItem<?>> receivers,
+                                                           @NonNull List<AppDetailsItem<?>> providers,
+                                                           @NonNull String name,
+                                                           @AppDetailsFragment.Property int property) {
+        List<AppDetailsItem<?>> items;
+        switch (property) {
+            case AppDetailsFragment.SERVICES: items = services; break;
+            case AppDetailsFragment.RECEIVERS: items = receivers; break;
+            case AppDetailsFragment.PROVIDERS: items = providers; break;
+            case AppDetailsFragment.ACTIVITIES:
+            default: items = activities; break;
+        }
+        for (AppDetailsItem<?> item : items) {
+            if (item instanceof AppDetailsComponentItem && name.equals(((AppDetailsComponentItem) item).name)) {
+                return (AppDetailsComponentItem) item;
+            }
+        }
+        return null;
+    }
+
+    @NonNull
+    private ComponentRelationGraph.Graph buildGraph(@NonNull AppDetailsViewModel viewModel,
+                                                    @NonNull List<AppDetailsItem<?>> activities,
+                                                    @NonNull List<AppDetailsItem<?>> services,
+                                                    @NonNull List<AppDetailsItem<?>> receivers,
+                                                    @NonNull List<AppDetailsItem<?>> providers,
+                                                    @Nullable AppDetailsComponentItem root,
+                                                    @AppDetailsFragment.Property int property, int budget) {
+        Context context = mAppContext;
+        if (context == null || root == null) {
+            return new ComponentRelationGraph.Graph(Collections.emptyList(), Collections.emptyMap());
+        }
         String[] kindLabels = {
                 context.getString(R.string.component_relations_activity),
                 context.getString(R.string.component_relations_service),
                 context.getString(R.string.component_relations_receiver),
                 context.getString(R.string.component_relations_provider)
         };
-        ThreadUtils.postOnBackgroundThread(() -> {
-            List<ComponentRelationGraph.Node> nodes = ComponentRelationGraph.build(rootItem, mProperty,
-                    activities, services, receivers, providers, viewModel.getComponentIntentDetails(), kindLabels,
-                    context.getString(R.string.component_relations_same_process),
-                    context.getString(R.string.component_relations_shared_action),
-                    context.getString(R.string.component_relations_shared_category),
-                    context.getString(R.string.component_relations_shared_authority),
-                    context.getString(R.string.component_relations_shared_scheme),
-                    context.getString(R.string.component_relations_components),
-                    context.getString(R.string.component_relations_blocked),
-                    context.getString(R.string.component_relations_root),
-                    context.getString(R.string.component_relations_exported));
-            if (generation != mReloadGeneration) return; // a newer tab/root won; drop stale result
-            ThreadUtils.postOnMainThread(() -> {
-                if (isAdded() && generation == mReloadGeneration) {
-                    mBuiltSignature = signature;
-                    showNodes(nodes);
-                }
-            });
-        });
+        return ComponentRelationGraph.build(root, property,
+                activities, services, receivers, providers, viewModel.getComponentIntentDetails(), kindLabels,
+                context.getString(R.string.component_relations_same_process),
+                context.getString(R.string.component_relations_shared_action),
+                context.getString(R.string.component_relations_shared_category),
+                context.getString(R.string.component_relations_shared_authority),
+                context.getString(R.string.component_relations_shared_scheme),
+                context.getString(R.string.component_relations_shared_permission),
+                context.getString(R.string.component_relations_components),
+                context.getString(R.string.component_relations_blocked),
+                context.getString(R.string.component_relations_root),
+                context.getString(R.string.component_relations_exported),
+                context.getString(R.string.component_relations_show_more), budget);
     }
 
-    private void showNodes(@NonNull List<ComponentRelationGraph.Node> nodes) {
-        mNodes = nodes;
+    private void showNodes(@NonNull List<ComponentRelationGraph.Node> nodes,
+                           @NonNull Map<String, List<ComponentRelationGraph.Node>> groupMembers) {
+        mBuiltNodes = nodes;
+        mGroupMembers = groupMembers;
+        refreshSorted();
+    }
+
+    private void refreshSorted() {
+        mNodes = ComponentRelationGraph.sorted(mBuiltNodes, mSortMode);
         applyView();
     }
 
     private void applyView() {
         if (mTreeView == null || mEmptyView == null) return;
-        List<ComponentRelationGraph.Node> visible = ComponentRelationGraph.visibleNodes(mNodes,
-                mSearchQuery, mCollapsedGroups, mHiddenGroups);
+        ComponentRelationGraph.ViewOptions options = new ComponentRelationGraph.ViewOptions();
+        options.query = mSearchQuery;
+        options.collapsedGroupTitles = mCollapsedGroups;
+        options.hiddenGroupTitles = mHiddenGroups;
+        options.onlyBlocked = mOnlyBlocked;
+        options.onlyExported = mOnlyExported;
+        List<ComponentRelationGraph.Node> visible = ComponentRelationGraph.visibleNodes(mNodes, options);
         mTreeView.setCollapsedGroups(mCollapsedGroups);
         mTreeView.setNodes(visible);
-        boolean searching = !mSearchQuery.trim().isEmpty();
-        mEmptyView.setText(searching ? R.string.component_relations_no_results
+        boolean filtering = !mSearchQuery.trim().isEmpty() || mOnlyBlocked || mOnlyExported;
+        mEmptyView.setText(filtering ? R.string.component_relations_no_results
                 : R.string.component_relations_no_links);
         mEmptyView.setVisibility(visible.size() > 1 ? View.GONE : View.VISIBLE);
     }

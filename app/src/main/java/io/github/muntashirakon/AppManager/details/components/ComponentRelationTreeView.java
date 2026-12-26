@@ -51,13 +51,8 @@ public class ComponentRelationTreeView extends View {
         boolean onNodeLongClick(@NonNull Node node);
     }
 
-    private static final int[] KIND_COLORS = {
-            Color.parseColor("#607D8B"), // group
-            Color.parseColor("#3F51B5"), // activity
-            Color.parseColor("#2E7D32"), // service
-            Color.parseColor("#EF6C00"), // receiver
-            Color.parseColor("#6A1B9A")  // provider
-    };
+    /** Box fills resolved from the active theme so every kind stays readable in light and dark themes. */
+    @NonNull private final int[] mKindColors = new int[5];
 
     @NonNull private List<Node> mNodes = Collections.emptyList();
     @NonNull private Set<String> mCollapsedGroups = Collections.emptySet();
@@ -113,17 +108,17 @@ public class ComponentRelationTreeView extends View {
             if (virtualViewId < 0 || virtualViewId >= mNodes.size()) return;
             ComponentRelationGraph.Node treeNode = mNodes.get(virtualViewId);
             node.setContentDescription(treeNode.title + ". " + treeNode.subtitle);
-            node.setClassName(treeNode.isComponent()
-                    || (treeNode.kind == ComponentRelationGraph.KIND_GROUP && treeNode.depth == 1)
-                    ? "android.widget.Button" : "android.widget.TextView");
+            boolean clickable = treeNode.isComponent() || treeNode.expandTarget != null
+                    || (treeNode.kind == ComponentRelationGraph.KIND_GROUP && treeNode.depth == 1);
+            node.setClassName(clickable ? "android.widget.Button" : "android.widget.TextView");
             node.setBoundsInParent(nodeBounds(virtualViewId));
             node.setVisibleToUser(true);
             node.setFocusable(true);
-            if (treeNode.isComponent()
-                    || (treeNode.kind == ComponentRelationGraph.KIND_GROUP && treeNode.depth == 1)) {
+            if (clickable) {
                 node.setClickable(true);
                 node.addAction(AccessibilityNodeInfoCompat.ACTION_CLICK);
-                if (treeNode.kind == ComponentRelationGraph.KIND_GROUP && mLongClickListener != null) {
+                if (treeNode.kind == ComponentRelationGraph.KIND_GROUP && treeNode.depth == 1
+                        && mLongClickListener != null) {
                     node.addAction(AccessibilityNodeInfoCompat.ACTION_LONG_CLICK);
                 }
             }
@@ -163,6 +158,20 @@ public class ComponentRelationTreeView extends View {
         mIndent = Math.round(26 * mDensity);
         mBoxHeight = Math.round(64 * mDensity);
         mBlockedColor = ColorCodes.getComponentBlockedIndicatorColor(context);
+        int surface = MaterialColors.getColor(context,
+                com.google.android.material.R.attr.colorSurface, Color.WHITE);
+        int primary = MaterialColors.getColor(context,
+                androidx.appcompat.R.attr.colorPrimary, Color.parseColor("#3F51B5"));
+        int surfaceVariant = MaterialColors.getColor(context,
+                com.google.android.material.R.attr.colorSurfaceVariant, Color.parseColor("#607D8B"));
+        mKindColors[0] = surfaceVariant; // group
+        mKindColors[1] = MaterialColors.getColor(context,
+                com.google.android.material.R.attr.colorPrimaryContainer, Color.parseColor("#3F51B5"));
+        mKindColors[2] = MaterialColors.getColor(context,
+                com.google.android.material.R.attr.colorSecondaryContainer, Color.parseColor("#2E7D32"));
+        mKindColors[3] = MaterialColors.getColor(context,
+                com.google.android.material.R.attr.colorTertiaryContainer, Color.parseColor("#EF6C00"));
+        mKindColors[4] = androidx.core.graphics.ColorUtils.blendARGB(surfaceVariant, primary, 0.35f);
 
         mLinePaint.setStyle(Paint.Style.STROKE);
         mLinePaint.setStrokeWidth(Math.max(1f, 2 * mDensity));
@@ -312,8 +321,8 @@ public class ComponentRelationTreeView extends View {
                 canvas.drawLine(trunkX, childCenterY, left, childCenterY, mLinePaint);
             }
 
-            int kind = Math.max(0, Math.min(node.kind, KIND_COLORS.length - 1));
-            int color = KIND_COLORS[kind];
+            int kind = Math.max(0, Math.min(node.kind, mKindColors.length - 1));
+            int color = mKindColors[kind];
             mBox.set(left, top, right, bottom);
             mBoxPaint.setColor(withAlpha(color, node.kind == ComponentRelationGraph.KIND_GROUP ? 0x33 : 0x22));
             canvas.drawRoundRect(mBox, 8 * mDensity, 8 * mDensity, mBoxPaint);

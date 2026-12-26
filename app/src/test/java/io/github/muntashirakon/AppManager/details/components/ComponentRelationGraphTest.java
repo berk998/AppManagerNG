@@ -56,7 +56,7 @@ public class ComponentRelationGraphTest {
                 Collections.singletonList(root), Collections.singletonList(service),
                 Collections.singletonList(receiver), Collections.singletonList(provider),
                 details, KIND_LABELS, "Same process", "Shared action", "Shared category", "Shared authority", "Shared scheme",
-                "components", "blocked", "root", "exported");
+                "Shared permission", "components", "blocked", "root", "exported", "Show more", 120).nodes;
 
         assertTrue(nodes.size() > 4);
         assertEquals("Main", nodes.get(0).title);
@@ -79,7 +79,7 @@ public class ComponentRelationGraphTest {
         List<Node> nodes = ComponentRelationGraph.build(root, AppDetailsFragment.ACTIVITIES,
                 Collections.singletonList(root), Collections.emptyList(), Collections.emptyList(),
                 Collections.emptyList(), detailsOf(root), KIND_LABELS,
-                "Same process", "Shared action", "Shared category", "Shared authority", "Shared scheme", "components", "blocked", "root", "exported");
+                "Same process", "Shared action", "Shared category", "Shared authority", "Shared scheme", "Shared permission", "components", "blocked", "root", "exported", "Show more", 120).nodes;
         assertEquals(1, nodes.size());
     }
 
@@ -94,7 +94,7 @@ public class ComponentRelationGraphTest {
         List<Node> nodes = ComponentRelationGraph.build(root, AppDetailsFragment.ACTIVITIES,
                 Collections.singletonList(root), Collections.singletonList(service),
                 Collections.emptyList(), Collections.emptyList(), detailsOf(root, service), KIND_LABELS,
-                "Same process", "Shared action", "Shared category", "Shared authority", "Shared scheme", "components", "blocked", "root", "exported");
+                "Same process", "Shared action", "Shared category", "Shared authority", "Shared scheme", "Shared permission", "components", "blocked", "root", "exported", "Show more", 120).nodes;
         Node leaf = findLeaf(nodes, "SyncService");
         assertTrue(leaf.blocked);
         assertTrue(leaf.subtitle.contains("blocked"));
@@ -115,7 +115,7 @@ public class ComponentRelationGraphTest {
                 Collections.singletonList(root), services, Collections.emptyList(),
                 Collections.emptyList(), detailsOf(root), KIND_LABELS,
                 "Same process", "Shared action", "Shared category", "Shared authority", "Shared scheme",
-                "components", "blocked", "root", "exported");
+                "Shared permission", "components", "blocked", "root", "exported", "Show more", 120).nodes;
         boolean hasMoreNode = false;
         boolean headerReportsHidden = false;
         for (Node node : nodes) {
@@ -152,7 +152,7 @@ public class ComponentRelationGraphTest {
                 Collections.singletonList(root), Collections.singletonList(service),
                 Collections.emptyList(), Collections.singletonList(provider),
                 details, KIND_LABELS, "Same process", "Shared action", "Shared category", "Shared authority", "Shared scheme",
-                "components", "blocked", "root", "exported");
+                "Shared permission", "components", "blocked", "root", "exported", "Show more", 120).nodes;
         Node leaf = findLeaf(nodes, "SyncService");
         assertTrue(leaf.subtitle.contains("exported"));
         assertTrue(leaf.subtitle.contains("com.example.permission.BIND"));
@@ -171,7 +171,7 @@ public class ComponentRelationGraphTest {
                 Collections.singletonList(root), listOf(service, other),
                 Collections.emptyList(), Collections.emptyList(), detailsOf(root, service, other), KIND_LABELS,
                 "Same process", "Shared action", "Shared category", "Shared authority", "Shared scheme",
-                "components", "blocked", "root", "exported");
+                "Shared permission", "components", "blocked", "root", "exported", "Show more", 120).nodes;
 
         List<Node> visible = ComponentRelationGraph.visibleNodes(nodes, "syncservice",
                 Collections.emptySet());
@@ -197,7 +197,7 @@ public class ComponentRelationGraphTest {
                 Collections.singletonList(root), Collections.singletonList(service),
                 Collections.emptyList(), Collections.emptyList(), detailsOf(root, service), KIND_LABELS,
                 "Same process", "Shared action", "Shared category", "Shared authority", "Shared scheme",
-                "components", "blocked", "root", "exported");
+                "Shared permission", "components", "blocked", "root", "exported", "Show more", 120).nodes;
         String groupTitle = null;
         for (Node node : nodes) {
             if (node.depth == 1 && node.kind == ComponentRelationGraph.KIND_GROUP) groupTitle = node.title;
@@ -224,7 +224,7 @@ public class ComponentRelationGraphTest {
                 Collections.singletonList(root), Collections.singletonList(service),
                 Collections.emptyList(), Collections.emptyList(), detailsOf(root, service), KIND_LABELS,
                 "Same process", "Shared action", "Shared category", "Shared authority", "Shared scheme",
-                "components", "blocked", "root", "exported");
+                "Shared permission", "components", "blocked", "root", "exported", "Show more", 120).nodes;
         String groupTitle = null;
         for (Node node : nodes) {
             if (node.depth == 1 && node.kind == ComponentRelationGraph.KIND_GROUP) groupTitle = node.title;
@@ -235,6 +235,187 @@ public class ComponentRelationGraphTest {
                 groupTitle));
         assertFalse(hasLeaf(ComponentRelationGraph.visibleNodes(nodes, "SyncService",
                 Collections.emptySet(), hidden), "SyncService"));
+    }
+
+    @Test
+    public void groups_components_by_shared_app_permission_and_ignores_system_permissions() {
+        AppDetailsComponentItem root = component(new ActivityInfo(), "Main", "com.example",
+                Collections.emptyList());
+        ((ActivityInfo) root.item).permission = "com.example.permission.INTERNAL";
+        ServiceInfo serviceInfo = new ServiceInfo();
+        AppDetailsComponentItem service = component(serviceInfo, "SyncService", "com.example",
+                Collections.emptyList());
+        serviceInfo.permission = "com.example.permission.INTERNAL";
+        ProviderInfo providerInfo = new ProviderInfo();
+        AppDetailsComponentItem provider = component(providerInfo, "DataProvider", "com.example",
+                Collections.emptyList());
+        providerInfo.readPermission = "com.example.permission.INTERNAL";
+        ServiceInfo systemInfo = new ServiceInfo();
+        AppDetailsComponentItem system = component(systemInfo, "JobService", "com.example",
+                Collections.emptyList());
+        systemInfo.permission = "android.permission.BIND_JOB_SERVICE";
+
+        ComponentRelationGraph.Graph graph = ComponentRelationGraph.build(root, AppDetailsFragment.ACTIVITIES,
+                Collections.singletonList(root), listOf(service, system), Collections.emptyList(),
+                Collections.singletonList(provider), detailsOf(root, service, system, provider), KIND_LABELS,
+                "Same process", "Shared action", "Shared category", "Shared authority", "Shared scheme",
+                "Shared permission", "components", "blocked", "root", "exported", "Show more", 120);
+        boolean foundPermissionGroup = false;
+        for (Node node : graph.nodes) {
+            if (node.title.equals("Shared permission: com.example.permission.INTERNAL")) {
+                foundPermissionGroup = true;
+            }
+        }
+        assertTrue(foundPermissionGroup);
+        List<Node> members = graph.groupMembers.get("Shared permission: com.example.permission.INTERNAL");
+        assertEquals(2, members.size());
+        assertFalse(graph.groupMembers.containsKey("Shared permission: android.permission.BIND_JOB_SERVICE"));
+        for (Node member : members) assertFalse("JobService".equals(member.title));
+        assertTrue(hasLeaf(graph.nodes, "JobService")); // still grouped by the shared process
+        assertTrue(hasLeaf(graph.nodes, "SyncService"));
+        assertTrue(hasLeaf(graph.nodes, "DataProvider"));
+    }
+
+    @Test
+    public void full_group_members_survive_truncation_and_show_more_raises_budget() {
+        AppDetailsComponentItem root = component(new ActivityInfo(), "Main", "com.example",
+                Collections.emptyList());
+        List<AppDetailsItem<?>> services = new java.util.ArrayList<>();
+        services.add(root);
+        for (int i = 0; i < 130; i++) {
+            services.add(component(new ServiceInfo(), "Svc" + i, "com.example", Collections.emptyList()));
+        }
+        Map<String, AppDetailsViewModel.ComponentIntentDetails> details = detailsOf(root);
+        String[] labels = {"Same process", "Shared action", "Shared category", "Shared authority",
+                "Shared scheme", "Shared permission", "components", "blocked", "root", "exported", "Show more"};
+        ComponentRelationGraph.Graph small = ComponentRelationGraph.build(root, AppDetailsFragment.ACTIVITIES,
+                Collections.singletonList(root), services, Collections.emptyList(), Collections.emptyList(),
+                details, KIND_LABELS, labels[0], labels[1], labels[2], labels[3], labels[4], labels[5],
+                labels[6], labels[7], labels[8], labels[9], labels[10], 120);
+        String groupTitle = "Same process: com.example";
+        assertEquals(130, small.groupMembers.get(groupTitle).size());
+        Node more = null;
+        for (Node node : small.nodes) {
+            if (node.expandTarget != null) more = node;
+        }
+        assertTrue(more != null);
+        assertEquals(groupTitle, more.expandTarget);
+        assertTrue(more.title.contains("Show more"));
+        assertTrue(small.nodes.size() < small.groupMembers.get(groupTitle).size());
+
+        ComponentRelationGraph.Graph expanded = ComponentRelationGraph.build(root, AppDetailsFragment.ACTIVITIES,
+                Collections.singletonList(root), services, Collections.emptyList(), Collections.emptyList(),
+                details, KIND_LABELS, labels[0], labels[1], labels[2], labels[3], labels[4], labels[5],
+                labels[6], labels[7], labels[8], labels[9], labels[10], 240);
+        assertTrue(expanded.nodes.size() > small.nodes.size());
+        assertEquals(130, expanded.groupMembers.get(groupTitle).size());
+    }
+
+    @Test
+    public void filter_by_blocked_exported_and_qualified_name() {
+        AppDetailsComponentItem root = component(new ActivityInfo(), "Main", "com.example",
+                Collections.emptyList());
+        AppDetailsComponentItem blocked = component(new ServiceInfo(), "BlockedSvc", "com.example",
+                Collections.emptyList());
+        blocked.setRule(new ComponentRule("com.example", "BlockedSvc", RuleType.SERVICE,
+                ComponentRule.COMPONENT_BLOCKED_IFW));
+        ServiceInfo exportedInfo = new ServiceInfo();
+        exportedInfo.exported = true;
+        AppDetailsComponentItem exported = component(exportedInfo, "ExportedSvc", "com.example",
+                Collections.emptyList());
+        List<Node> nodes = ComponentRelationGraph.build(root, AppDetailsFragment.ACTIVITIES,
+                Collections.singletonList(root), listOf(blocked, exported), Collections.emptyList(),
+                Collections.emptyList(), detailsOf(root, blocked, exported), KIND_LABELS,
+                "Same process", "Shared action", "Shared category", "Shared authority", "Shared scheme",
+                "Shared permission", "components", "blocked", "root", "exported", "Show more", 120).nodes;
+
+        ComponentRelationGraph.ViewOptions onlyBlocked = new ComponentRelationGraph.ViewOptions();
+        onlyBlocked.onlyBlocked = true;
+        List<Node> blockedNodes = ComponentRelationGraph.visibleNodes(nodes, onlyBlocked);
+        assertTrue(hasLeaf(blockedNodes, "BlockedSvc"));
+        assertFalse(hasLeaf(blockedNodes, "ExportedSvc"));
+
+        ComponentRelationGraph.ViewOptions onlyExported = new ComponentRelationGraph.ViewOptions();
+        onlyExported.onlyExported = true;
+        List<Node> exportedNodes = ComponentRelationGraph.visibleNodes(nodes, onlyExported);
+        assertTrue(hasLeaf(exportedNodes, "ExportedSvc"));
+        assertFalse(hasLeaf(exportedNodes, "BlockedSvc"));
+
+        // Real component names are qualified ("com.example.RemoteSvc"), so a full-name search must reach them.
+        AppDetailsComponentItem qualified = component(new ServiceInfo(), "com.example.RemoteSvc",
+                "com.example", Collections.emptyList());
+        List<Node> qualifiedNodes = ComponentRelationGraph.build(root, AppDetailsFragment.ACTIVITIES,
+                Collections.singletonList(root), listOf(qualified), Collections.emptyList(),
+                Collections.emptyList(), detailsOf(root, qualified), KIND_LABELS,
+                "Same process", "Shared action", "Shared category", "Shared authority", "Shared scheme",
+                "Shared permission", "components", "blocked", "root", "exported", "Show more", 120).nodes;
+        ComponentRelationGraph.ViewOptions fqcn = new ComponentRelationGraph.ViewOptions();
+        fqcn.query = "com.example.RemoteSvc";
+        assertTrue(hasLeaf(ComponentRelationGraph.visibleNodes(qualifiedNodes, fqcn), "RemoteSvc"));
+    }
+
+    @Test
+    public void sort_modes_keep_parent_indexes_valid() {
+        AppDetailsComponentItem root = component(new ActivityInfo(), "Main", "com.example",
+                Collections.emptyList());
+        AppDetailsComponentItem zeta = component(new ServiceInfo(), "Zeta", "com.example",
+                Collections.emptyList());
+        AppDetailsComponentItem alpha = component(new ServiceInfo(), "Alpha", "com.example",
+                Collections.emptyList());
+        zeta.setRule(new ComponentRule("com.example", "Zeta", RuleType.SERVICE,
+                ComponentRule.COMPONENT_BLOCKED_IFW));
+        List<Node> nodes = ComponentRelationGraph.build(root, AppDetailsFragment.ACTIVITIES,
+                Collections.singletonList(root), listOf(zeta, alpha), Collections.emptyList(),
+                Collections.emptyList(), detailsOf(root, zeta, alpha), KIND_LABELS,
+                "Same process", "Shared action", "Shared category", "Shared authority", "Shared scheme",
+                "Shared permission", "components", "blocked", "root", "exported", "Show more", 120).nodes;
+        for (ComponentRelationGraph.SortMode mode : ComponentRelationGraph.SortMode.values()) {
+            List<Node> sorted = ComponentRelationGraph.sorted(nodes, mode);
+            for (int i = 1; i < sorted.size(); i++) {
+                Node node = sorted.get(i);
+                assertTrue(node.parent >= 0 && node.parent < i);
+                assertTrue(sorted.get(node.parent).depth == node.depth - 1);
+            }
+        }
+        List<Node> byName = ComponentRelationGraph.sorted(nodes, ComponentRelationGraph.SortMode.NAME);
+        assertEquals("Alpha", byName.get(2).title);
+        assertEquals("Zeta", byName.get(3).title);
+    }
+
+    @Test
+    public void group_diff_of_two_roots() {
+        List<String> view = Collections.singletonList("android.intent.action.VIEW");
+        AppDetailsComponentItem first = component(new ActivityInfo(), "First", "com.example", view);
+        ((ActivityInfo) first.item).permission = "com.example.permission.A";
+        AppDetailsComponentItem firstChild = component(new ActivityInfo(), "FirstChild", "com.example", view);
+        ((ActivityInfo) firstChild.item).permission = "com.example.permission.A";
+        AppDetailsComponentItem second = component(new ActivityInfo(), "Second", "com.example", view);
+        ((ActivityInfo) second.item).permission = "com.example.permission.B";
+        AppDetailsComponentItem secondChild = component(new ActivityInfo(), "SecondChild", "com.example", view);
+        ((ActivityInfo) secondChild.item).permission = "com.example.permission.B";
+        List<AppDetailsItem<?>> all = listOf(first, firstChild, second, secondChild);
+
+        String[] labels = {"Same process", "Shared action", "Shared category", "Shared authority",
+                "Shared scheme", "Shared permission", "components", "blocked", "root", "exported", "Show more"};
+        ComponentRelationGraph.Graph a = ComponentRelationGraph.build(first, AppDetailsFragment.ACTIVITIES,
+                all, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(),
+                detailsOf(first, firstChild, second, secondChild), KIND_LABELS,
+                labels[0], labels[1], labels[2], labels[3], labels[4], labels[5],
+                labels[6], labels[7], labels[8], labels[9], labels[10], 120);
+        ComponentRelationGraph.Graph b = ComponentRelationGraph.build(second, AppDetailsFragment.ACTIVITIES,
+                all, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(),
+                detailsOf(first, firstChild, second, secondChild), KIND_LABELS,
+                labels[0], labels[1], labels[2], labels[3], labels[4], labels[5],
+                labels[6], labels[7], labels[8], labels[9], labels[10], 120);
+
+        ComponentRelationGraph.GroupDiff diff = ComponentRelationGraph.groupDiff(a, b);
+        assertEquals(2, diff.common.size());
+        assertTrue(diff.common.contains("Same process: com.example"));
+        assertTrue(diff.common.contains("Shared action: android.intent.action.VIEW"));
+        assertEquals(1, diff.onlyFirst.size());
+        assertTrue(diff.onlyFirst.contains("Shared permission: com.example.permission.A"));
+        assertEquals(1, diff.onlySecond.size());
+        assertTrue(diff.onlySecond.contains("Shared permission: com.example.permission.B"));
     }
 
     private static boolean hasGroup(List<Node> nodes, String title) {
@@ -261,7 +442,7 @@ public class ComponentRelationGraphTest {
                 Collections.singletonList(root), Collections.singletonList(service),
                 Collections.emptyList(), Collections.emptyList(), detailsOf(root, service), KIND_LABELS,
                 "Same process", "Shared action", "Shared category", "Shared authority", "Shared scheme",
-                "components", "blocked", "root", "exported");
+                "Shared permission", "components", "blocked", "root", "exported", "Show more", 120).nodes;
         Node leaf = findLeaf(nodes, "SyncService");
         // The process name is already the group header; repeating it on every leaf only drowns the
         // state words (exported/blocked) and gets ellipsized into noise.
@@ -284,7 +465,7 @@ public class ComponentRelationGraphTest {
                 Collections.singletonList(root), Collections.emptyList(),
                 Collections.singletonList(receiver), Collections.emptyList(),
                 details, KIND_LABELS, "Same process", "Shared action", "Shared category", "Shared authority", "Shared scheme",
-                "components", "blocked", "root", "exported");
+                "Shared permission", "components", "blocked", "root", "exported", "Show more", 120).nodes;
         assertTrue(hasLeaf(nodes, "ShareReceiver"));
         boolean found = false;
         for (Node node : nodes) {

@@ -28,8 +28,9 @@ import io.github.muntashirakon.AppManager.details.struct.AppDetailsItem;
 /**
  * Turns the components of one app into a flat, drawable tree rooted at a single component. Edges are taken from the
  * data the component tabs already have: the process a component runs in, the intent actions and categories it declares,
- * and the authorities/hosts its manifest data uses. Nothing here starts or changes a component; the tree is only an
- * explanation of what would be affected when the root component is frozen or blocked.
+ * the authorities/hosts and schemes its manifest data uses, and the permissions guarding its entry points. Nothing
+ * here starts or changes a component; the tree is only an explanation of what would be affected when the root
+ * component is frozen or blocked.
  */
 public final class ComponentRelationGraph {
     public static final int KIND_GROUP = 0;
@@ -38,13 +39,16 @@ public final class ComponentRelationGraph {
     public static final int KIND_RECEIVER = 3;
     public static final int KIND_PROVIDER = 4;
 
-    /** How many components one branch may show, and how many leaves the whole tree may contain.
-     *  The per-group cap matches the total cap: a branch is only ever cut by the total budget, so
-     *  batch freeze/unfreeze of a group always covers every member the header announces
-     *  (previously capped at 40 displayed leaves, silently freezing 40 of 68). Collapsing groups
-     *  and the text filter keep long trees scrollable. */
-    private static final int MAX_PER_GROUP = 120;
-    private static final int MAX_LEAVES = 120;
+    /** How many components one branch may show, and how many leaves the whole tree may contain by default.
+     *  "Show more" raises the budget in steps; the group's full member list is always kept in {@link Graph},
+     *  so batch freeze/unfreeze covers every member the header announces even when the tree is truncated. */
+    public static final int MAX_PER_GROUP = 120;
+    public static final int MAX_LEAVES = 120;
+    public static final int EXPAND_STEP = 120;
+
+    public enum SortMode {
+        ORDER, NAME, TYPE, LINKS, BLOCKED_FIRST
+    }
 
     public static final class Node {
         @NonNull public final String title;
@@ -55,11 +59,16 @@ public final class ComponentRelationGraph {
         public final int kind;
         @AppDetailsFragment.Property public final int property;
         public final boolean blocked;
+        public final boolean exported;
+        /** Number of relation groups this component appears in (displayed as "×N" when > 1). */
+        public final int links;
+        /** Non-null on a "+N · Show more" row: the group header whose budget should be raised. */
+        @Nullable public final String expandTarget;
         @Nullable public final AppDetailsComponentItem item;
 
         Node(@NonNull String title, @NonNull String subtitle, int depth, int parent, int kind,
-             @AppDetailsFragment.Property int property, boolean blocked,
-             @Nullable AppDetailsComponentItem item) {
+             @AppDetailsFragment.Property int property, boolean blocked, boolean exported, int links,
+             @Nullable String expandTarget, @Nullable AppDetailsComponentItem item) {
             this.title = title;
             this.subtitle = subtitle;
             this.depth = depth;
@@ -67,11 +76,69 @@ public final class ComponentRelationGraph {
             this.kind = kind;
             this.property = property;
             this.blocked = blocked;
+            this.exported = exported;
+            this.links = links;
+            this.expandTarget = expandTarget;
             this.item = item;
         }
 
         public boolean isComponent() {
             return item != null;
+        }
+    }
+
+    /** Built tree plus the complete member list of every relation group (independent of the display budget). */
+    public static final class Graph {
+        @NonNull public final List<Node> nodes;
+        @NonNull public final Map<String, List<Node>> groupMembers;
+
+        Graph(@NonNull List<Node> nodes, @NonNull Map<String, List<Node>> groupMembers) {
+            this.nodes = nodes;
+            this.groupMembers = groupMembers;
+        }
+    }
+
+    /** Difference of the relation-group titles of two built graphs (used by "Compare relations"). */
+    public static final class GroupDiff {
+        @NonNull public final List<String> common;
+        @NonNull public final List<String> onlyFirst;
+        @NonNull public final List<String> onlySecond;
+
+        GroupDiff(@NonNull List<String> common, @NonNull List<String> onlyFirst,
+                  @NonNull List<String> onlySecond) {
+            this.common = common;
+            this.onlyFirst = onlyFirst;
+            this.onlySecond = onlySecond;
+        }
+    }
+
+    @NonNull
+    public static GroupDiff groupDiff(@NonNull Graph first, @NonNull Graph second) {
+        Set<String> firstGroups = first.groupMembers.keySet();
+        Set<String> secondGroups = second.groupMembers.keySet();
+        List<String> common = new ArrayList<>();
+        List<String> onlyFirst = new ArrayList<>();
+        List<String> onlySecond = new ArrayList<>();
+        for (String title : firstGroups) {
+            if (secondGroups.contains(title)) common.add(title);
+            else onlyFirst.add(title);
+        }
+        for (String title : secondGroups) {
+            if (!firstGroups.contains(title)) onlySecond.add(title);
+        }
+        return new GroupDiff(common, onlyFirst, onlySecond);
+    }
+
+    /** Filter/sort state applied on top of a built graph without re-reading the manifest. */
+    public static final class ViewOptions {
+        @NonNull public String query = "";
+        @NonNull public Set<String> collapsedGroupTitles = Collections.emptySet();
+        @NonNull public Set<String> hiddenGroupTitles = Collections.emptySet();
+        public boolean onlyBlocked;
+        public boolean onlyExported;
+
+        public boolean hasAttributeFilters() {
+            return onlyBlocked || onlyExported;
         }
     }
 
@@ -86,6 +153,8 @@ public final class ComponentRelationGraph {
         @Nullable final String process;
         final boolean exported;
         @Nullable final String permission;
+        /** Non-system permissions guarding this component (used for grouping). */
+        @NonNull final Set<String> permissions;
         // Split once at construction: authorities() used to re-split (regex) the root's and every
         // candidate's authority string for every comparison when building the graph.
         @NonNull final Set<String> authoritySet;
@@ -102,20 +171,9 @@ public final class ComponentRelationGraph {
             schemes = intentDetails == null ? Collections.emptySet() : intentDetails.schemes;
             process = item.item.processName;
             exported = item.item.exported;
-            permission = permissionOf(item.item);
+            permission = displayPermissionOf(item.item);
+            permissions = appPermissionsOf(item.item);
             authoritySet = splitAuthorities(authorities());
-        }
-
-        // ComponentInfo itself carries no permission; services name a required permission and
-        // providers name read/write permissions.
-        @Nullable
-        private static String permissionOf(@NonNull ComponentInfo info) {
-            if (info instanceof ServiceInfo) return ((ServiceInfo) info).permission;
-            if (info instanceof ProviderInfo) {
-                ProviderInfo provider = (ProviderInfo) info;
-                return provider.writePermission != null ? provider.writePermission : provider.readPermission;
-            }
-            return null;
         }
 
         @NonNull String authorities() {
@@ -133,23 +191,24 @@ public final class ComponentRelationGraph {
      * relation labels are passed in so this stays a plain data transformation that can be unit-tested without a theme.
      */
     @NonNull
-    public static List<Node> build(@NonNull AppDetailsComponentItem root,
-                                   @AppDetailsFragment.Property int rootProperty,
-                                   @NonNull List<AppDetailsItem<?>> activities,
-                                   @NonNull List<AppDetailsItem<?>> services,
-                                   @NonNull List<AppDetailsItem<?>> receivers,
-                                   @NonNull List<AppDetailsItem<?>> providers,
-                                   @NonNull Map<String, AppDetailsViewModel.ComponentIntentDetails> details,
-                                   @NonNull String[] kindLabels,
-                                   @NonNull String processLabel, @NonNull String actionLabel,
-                                   @NonNull String categoryLabel, @NonNull String authorityLabel,
-                                   @NonNull String schemeLabel,
-                                   @NonNull String componentsLabel, @NonNull String blockedLabel,
-                                   @NonNull String rootLabel, @NonNull String exportedLabel) {
+    public static Graph build(@NonNull AppDetailsComponentItem root,
+                              @AppDetailsFragment.Property int rootProperty,
+                              @NonNull List<AppDetailsItem<?>> activities,
+                              @NonNull List<AppDetailsItem<?>> services,
+                              @NonNull List<AppDetailsItem<?>> receivers,
+                              @NonNull List<AppDetailsItem<?>> providers,
+                              @NonNull Map<String, AppDetailsViewModel.ComponentIntentDetails> details,
+                              @NonNull String[] kindLabels,
+                              @NonNull String processLabel, @NonNull String actionLabel,
+                              @NonNull String categoryLabel, @NonNull String authorityLabel,
+                              @NonNull String schemeLabel, @NonNull String permissionLabel,
+                              @NonNull String componentsLabel, @NonNull String blockedLabel,
+                              @NonNull String rootLabel, @NonNull String exportedLabel,
+                              @NonNull String showMoreLabel, int leafBudget) {
         List<Node> nodes = new ArrayList<>();
         Candidate rootCandidate = new Candidate(root, rootProperty, details);
         nodes.add(new Node(simpleName(root.name), rootKindLabel(rootCandidate, kindLabels, rootLabel), 0, -1,
-                rootCandidate.kind, rootProperty, root.isBlocked(), root));
+                rootCandidate.kind, rootProperty, root.isBlocked(), rootCandidate.exported, 0, null, root));
 
         List<Candidate> all = new ArrayList<>();
         addCandidates(all, activities, AppDetailsFragment.ACTIVITIES, details);
@@ -162,6 +221,7 @@ public final class ComponentRelationGraph {
         Map<String, List<Candidate>> byCategory = new LinkedHashMap<>();
         Map<String, List<Candidate>> byAuthority = new LinkedHashMap<>();
         Map<String, List<Candidate>> byScheme = new LinkedHashMap<>();
+        Map<String, List<Candidate>> byPermission = new LinkedHashMap<>();
         for (Candidate candidate : all) {
             if (candidate.item == root || candidate.item.name.equals(root.name)) continue;
             if (candidate.process != null && !candidate.process.isEmpty()
@@ -180,6 +240,9 @@ public final class ComponentRelationGraph {
             for (String scheme : intersection(rootCandidate.schemes, candidate.schemes)) {
                 add(byScheme, scheme, candidate);
             }
+            for (String permission : intersection(rootCandidate.permissions, candidate.permissions)) {
+                add(byPermission, permission, candidate);
+            }
         }
 
         // A component can be linked for several reasons at once; count them so a leaf can show how many
@@ -190,62 +253,150 @@ public final class ComponentRelationGraph {
         countLinks(linkCounts, byCategory);
         countLinks(linkCounts, byAuthority);
         countLinks(linkCounts, byScheme);
+        countLinks(linkCounts, byPermission);
 
-        addGroup(nodes, processLabel, byProcess, kindLabels, componentsLabel, blockedLabel, exportedLabel,
-                linkCounts, true);
-        addGroup(nodes, actionLabel, byAction, kindLabels, componentsLabel, blockedLabel, exportedLabel,
-                linkCounts, false);
-        addGroup(nodes, categoryLabel, byCategory, kindLabels, componentsLabel, blockedLabel, exportedLabel,
-                linkCounts, false);
-        addGroup(nodes, authorityLabel, byAuthority, kindLabels, componentsLabel, blockedLabel, exportedLabel,
-                linkCounts, false);
-        addGroup(nodes, schemeLabel, byScheme, kindLabels, componentsLabel, blockedLabel, exportedLabel,
-                linkCounts, false);
-        return nodes;
+        Map<String, List<Node>> groupMembers = new LinkedHashMap<>();
+        int budget = Math.max(1, leafBudget);
+        addGroup(nodes, groupMembers, processLabel, byProcess, kindLabels, componentsLabel, blockedLabel,
+                exportedLabel, showMoreLabel, linkCounts, true, budget);
+        addGroup(nodes, groupMembers, actionLabel, byAction, kindLabels, componentsLabel, blockedLabel,
+                exportedLabel, showMoreLabel, linkCounts, false, budget);
+        addGroup(nodes, groupMembers, categoryLabel, byCategory, kindLabels, componentsLabel, blockedLabel,
+                exportedLabel, showMoreLabel, linkCounts, false, budget);
+        addGroup(nodes, groupMembers, authorityLabel, byAuthority, kindLabels, componentsLabel, blockedLabel,
+                exportedLabel, showMoreLabel, linkCounts, false, budget);
+        addGroup(nodes, groupMembers, schemeLabel, byScheme, kindLabels, componentsLabel, blockedLabel,
+                exportedLabel, showMoreLabel, linkCounts, false, budget);
+        addGroup(nodes, groupMembers, permissionLabel, byPermission, kindLabels, componentsLabel, blockedLabel,
+                exportedLabel, showMoreLabel, linkCounts, false, budget);
+        return new Graph(nodes, groupMembers);
+    }
+
+    /**
+     * Reorders leaves inside every group while keeping the tree's parent indexes valid. "Show more" rows stay at
+     * the bottom of their group and group order (and thus the chip order) never changes.
+     */
+    @NonNull
+    public static List<Node> sorted(@NonNull List<Node> nodes, @NonNull SortMode mode) {
+        if (mode == SortMode.ORDER || nodes.size() < 3) return nodes;
+        List<Node> result = new ArrayList<>(nodes.size());
+        result.add(nodes.get(0));
+        int i = 1;
+        while (i < nodes.size()) {
+            Node head = nodes.get(i);
+            int headerIndex = result.size();
+            result.add(head);
+            int j = i + 1;
+            List<Node> children = new ArrayList<>();
+            while (j < nodes.size() && nodes.get(j).depth == 2 && nodes.get(j).parent == i) {
+                children.add(nodes.get(j));
+                j++;
+            }
+            List<Node> expandRows = new ArrayList<>();
+            List<Node> leaves = new ArrayList<>();
+            for (Node child : children) {
+                if (child.expandTarget != null) expandRows.add(child);
+                else leaves.add(child);
+            }
+            leaves.sort(leafComparator(mode));
+            for (Node child : leaves) {
+                result.add(new Node(child.title, child.subtitle, child.depth, headerIndex, child.kind,
+                        child.property, child.blocked, child.exported, child.links, null, child.item));
+            }
+            for (Node child : expandRows) {
+                result.add(new Node(child.title, child.subtitle, child.depth, headerIndex, child.kind,
+                        child.property, child.blocked, child.exported, child.links, child.expandTarget, child.item));
+            }
+            i = j;
+        }
+        return result;
+    }
+
+    @NonNull
+    private static java.util.Comparator<Node> leafComparator(@NonNull SortMode mode) {
+        switch (mode) {
+            case NAME:
+                return (a, b) -> a.title.toLowerCase(Locale.ROOT).compareTo(b.title.toLowerCase(Locale.ROOT));
+            case TYPE:
+                return (a, b) -> {
+                    int cmp = Integer.compare(a.kind, b.kind);
+                    return cmp != 0 ? cmp : a.title.toLowerCase(Locale.ROOT)
+                            .compareTo(b.title.toLowerCase(Locale.ROOT));
+                };
+            case LINKS:
+                return (a, b) -> {
+                    int cmp = Integer.compare(b.links, a.links);
+                    return cmp != 0 ? cmp : a.title.toLowerCase(Locale.ROOT)
+                            .compareTo(b.title.toLowerCase(Locale.ROOT));
+                };
+            case BLOCKED_FIRST:
+                return (a, b) -> {
+                    int cmp = Boolean.compare(b.blocked, a.blocked);
+                    return cmp != 0 ? cmp : a.title.toLowerCase(Locale.ROOT)
+                            .compareTo(b.title.toLowerCase(Locale.ROOT));
+                };
+            case ORDER:
+            default:
+                return (a, b) -> 0;
+        }
     }
 
     /**
      * Computes the rows to actually draw from a built tree: a text filter (matching leaves keep their
-     * ancestor groups, so a hit is never orphaned) and/or collapsed depth-1 groups (their children are
-     * hidden). An active filter overrides collapsing, so matches inside a collapsed group still show.
+     * ancestor groups, so a hit is never orphaned), attribute filters, and/or collapsed / hidden groups.
+     * An active filter overrides collapsing, so matches inside a collapsed group still show.
      * Parent indexes are remapped to the returned list; the input list is not modified.
      */
     @NonNull
-    public static List<Node> visibleNodes(@NonNull List<Node> nodes, @Nullable String query,
-                                          @NonNull Set<String> collapsedGroupTitles) {
-        return visibleNodes(nodes, query, collapsedGroupTitles, Collections.emptySet());
-    }
-
-    /** Like {@link #visibleNodes(List, String, Set)} but also hides whole relation-type groups. */
-    @NonNull
-    public static List<Node> visibleNodes(@NonNull List<Node> nodes, @Nullable String query,
-                                          @NonNull Set<String> collapsedGroupTitles,
-                                          @NonNull Set<String> hiddenGroupTitles) {
+    public static List<Node> visibleNodes(@NonNull List<Node> nodes, @NonNull ViewOptions options) {
         if (nodes.isEmpty()) return nodes;
-        String needle = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        String needle = options.query.trim().toLowerCase(Locale.ROOT);
+        boolean searching = !needle.isEmpty();
+        boolean filtering = options.hasAttributeFilters();
         Set<Integer> keep = new HashSet<>();
         keep.add(0);
-        if (needle.isEmpty()) {
-            for (int i = 1; i < nodes.size(); i++) {
-                if (isHiddenGroup(nodes.get(i), hiddenGroupTitles)
-                        || isUnderHiddenGroup(nodes, i, hiddenGroupTitles)) continue;
-                if (!isUnderCollapsedGroup(nodes, i, collapsedGroupTitles)) keep.add(i);
-            }
-        } else {
-            for (int i = 1; i < nodes.size(); i++) {
-                Node node = nodes.get(i);
-                if (isHiddenGroup(node, hiddenGroupTitles)
-                        || isUnderHiddenGroup(nodes, i, hiddenGroupTitles)) continue;
-                if (node.title.toLowerCase(Locale.ROOT).contains(needle)
-                        || node.subtitle.toLowerCase(Locale.ROOT).contains(needle)) {
+        for (int i = 1; i < nodes.size(); i++) {
+            Node node = nodes.get(i);
+            if (isHiddenGroup(node, options.hiddenGroupTitles)
+                    || isUnderHiddenGroup(nodes, i, options.hiddenGroupTitles)) continue;
+            if (node.depth != 1 && isExpandRow(node)) {
+                // Keep "Show more" only when no filter is narrowing the tree.
+                if (!searching && !filtering && !isUnderCollapsedGroup(nodes, i, options.collapsedGroupTitles)) {
                     keep.add(i);
-                    int parent = node.parent;
-                    while (parent > 0 && parent < nodes.size()) {
-                        keep.add(parent);
-                        parent = nodes.get(parent).parent;
-                    }
                 }
+                continue;
             }
+            if (node.depth == 1 && node.kind == KIND_GROUP) {
+                if (!filtering && (!searching || matchesText(node, needle))) {
+                    keep.add(i);
+                    if (searching) addAncestors(nodes, keep, node.parent);
+                }
+                continue;
+            }
+            if (filtering && (!node.isComponent()
+                    || (options.onlyBlocked && !node.blocked)
+                    || (options.onlyExported && !node.exported))) {
+                continue;
+            }
+            if (searching && !matchesText(node, needle)) continue;
+            if (!searching && !filtering && isUnderCollapsedGroup(nodes, i, options.collapsedGroupTitles)) continue;
+            keep.add(i);
+            if (searching) addAncestors(nodes, keep, node.parent);
+        }
+        // A group header is only shown when it has visible children (or matched its own title in a text search).
+        if (searching || filtering) {
+            Set<Integer> withChildren = new HashSet<>();
+            withChildren.add(0);
+            for (int index : keep) {
+                Node node = nodes.get(index);
+                if (node.depth == 2) withChildren.add(node.parent);
+            }
+            Set<Integer> groups = new HashSet<>(keep);
+            for (int index : keep) {
+                Node node = nodes.get(index);
+                if (node.depth == 1 && !withChildren.contains(index)) groups.remove(index);
+            }
+            keep = groups;
         }
         List<Node> visible = new ArrayList<>(keep.size());
         Map<Integer, Integer> remap = new LinkedHashMap<>();
@@ -257,9 +408,45 @@ public final class ComponentRelationGraph {
             int newParent = node.parent >= 0 && remap.containsKey(node.parent) ? remap.get(node.parent) : -1;
             visible.add(newParent == node.parent ? node
                     : new Node(node.title, node.subtitle, node.depth, newParent, node.kind,
-                            node.property, node.blocked, node.item));
+                            node.property, node.blocked, node.exported, node.links, node.expandTarget, node.item));
         }
         return visible;
+    }
+
+    @NonNull
+    public static List<Node> visibleNodes(@NonNull List<Node> nodes, @Nullable String query,
+                                          @NonNull Set<String> collapsedGroupTitles) {
+        return visibleNodes(nodes, query, collapsedGroupTitles, Collections.emptySet());
+    }
+
+    /** Like {@link #visibleNodes(List, String, Set)} but also hides whole relation-type groups. */
+    @NonNull
+    public static List<Node> visibleNodes(@NonNull List<Node> nodes, @Nullable String query,
+                                          @NonNull Set<String> collapsedGroupTitles,
+                                          @NonNull Set<String> hiddenGroupTitles) {
+        ViewOptions options = new ViewOptions();
+        options.query = query == null ? "" : query;
+        options.collapsedGroupTitles = collapsedGroupTitles;
+        options.hiddenGroupTitles = hiddenGroupTitles;
+        return visibleNodes(nodes, options);
+    }
+
+    private static boolean matchesText(@NonNull Node node, @NonNull String needle) {
+        if (node.title.toLowerCase(Locale.ROOT).contains(needle)
+                || node.subtitle.toLowerCase(Locale.ROOT).contains(needle)) return true;
+        return node.item != null && node.item.name.toLowerCase(Locale.ROOT).contains(needle);
+    }
+
+    private static void addAncestors(@NonNull List<Node> nodes, @NonNull Set<Integer> keep, int parent) {
+        int index = parent;
+        while (index > 0 && index < nodes.size()) {
+            keep.add(index);
+            index = nodes.get(index).parent;
+        }
+    }
+
+    private static boolean isExpandRow(@NonNull Node node) {
+        return node.expandTarget != null;
     }
 
     private static boolean isHiddenGroup(@NonNull Node node, @NonNull Set<String> hiddenGroupTitles) {
@@ -329,37 +516,39 @@ public final class ComponentRelationGraph {
         }
     }
 
-    private static void addGroup(@NonNull List<Node> nodes, @NonNull String label,
-                                 @NonNull Map<String, List<Candidate>> group, @NonNull String[] kindLabels,
-                                 @NonNull String componentsLabel, @NonNull String blockedLabel,
-                                 @NonNull String exportedLabel,
-                                 @NonNull Map<String, Integer> linkCounts, boolean isProcessGroup) {
+    private static void addGroup(@NonNull List<Node> nodes, @NonNull Map<String, List<Node>> groupMembers,
+                                 @NonNull String label, @NonNull Map<String, List<Candidate>> group,
+                                 @NonNull String[] kindLabels, @NonNull String componentsLabel,
+                                 @NonNull String blockedLabel, @NonNull String exportedLabel,
+                                 @NonNull String showMoreLabel, @NonNull Map<String, Integer> linkCounts,
+                                 boolean isProcessGroup, int leafBudget) {
         if (group.isEmpty()) return;
         for (Map.Entry<String, List<Candidate>> entry : group.entrySet()) {
             List<Candidate> candidates = entry.getValue();
             // Reserve one slot for the group header; never emit a header with no leaves under it.
-            int room = MAX_LEAVES - nodes.size() - 1;
+            int room = leafBudget - nodes.size() - 1;
             if (room <= 0) return;
             int shown = Math.min(candidates.size(), Math.min(MAX_PER_GROUP, room));
             int hidden = candidates.size() - shown;
-            // Reserve one slot for the "+N" truncation node below: without it, a group that exactly
+            // Reserve one slot for the "Show more" row below: without it, a group that exactly
             // fills the leaf budget would drop the excess with no visible marker at all.
             if (hidden > 0 && shown == room && shown > 1) {
                 shown--;
                 hidden++;
             }
             int parent = nodes.size();
+            String groupTitle = label + ": " + entry.getKey();
             String subtitle = candidates.size() + " " + componentsLabel
                     + (hidden > 0 ? " · +" + hidden : "");
-            nodes.add(new Node(label + ": " + entry.getKey(),
-                    subtitle,
-                    1, 0, KIND_GROUP, AppDetailsFragment.ACTIVITIES, false, null));
-            for (int i = 0; i < shown; i++) {
+            nodes.add(new Node(groupTitle, subtitle,
+                    1, 0, KIND_GROUP, AppDetailsFragment.ACTIVITIES, false, false, 0, null, null));
+            List<Node> allMembers = new ArrayList<>(candidates.size());
+            for (int i = 0; i < candidates.size(); i++) {
                 Candidate candidate = candidates.get(i);
                 StringBuilder leafSubtitle = new StringBuilder(kindLabels[candidate.kind - KIND_ACTIVITY]);
                 // In the process group the key (the process name) is already the group header and would
                 // repeat identically on every leaf; keep it only where the key IS the relation
-                // (shared action / category / authority).
+                // (shared action / category / authority / scheme / permission).
                 if (!isProcessGroup) leafSubtitle.append(" \u00b7 ").append(entry.getKey());
                 if (candidate.exported) leafSubtitle.append(" · ").append(exportedLabel);
                 if (candidate.permission != null && !candidate.permission.isEmpty()) {
@@ -368,16 +557,52 @@ public final class ComponentRelationGraph {
                 if (candidate.item.isBlocked()) leafSubtitle.append(" · ").append(blockedLabel);
                 Integer links = linkCounts.get(candidate.item.name);
                 if (links != null && links > 1) leafSubtitle.append(" · ×").append(links);
-                nodes.add(new Node(simpleName(candidate.item.name), leafSubtitle.toString(),
-                        2, parent, candidate.kind, candidate.property,
-                        candidate.item.isBlocked(), candidate.item));
+                Node leaf = new Node(simpleName(candidate.item.name), leafSubtitle.toString(),
+                        2, parent, candidate.kind, candidate.property, candidate.item.isBlocked(),
+                        candidate.exported, links == null ? 0 : links, null, candidate.item);
+                allMembers.add(leaf);
+                if (i < shown) nodes.add(leaf);
             }
-            // Make truncation visible instead of silently dropping the rest of a large group.
-            if (hidden > 0 && nodes.size() < MAX_LEAVES) {
-                nodes.add(new Node("+" + hidden, componentsLabel,
-                        2, parent, KIND_GROUP, AppDetailsFragment.ACTIVITIES, false, null));
+            groupMembers.put(groupTitle, allMembers);
+            // Make truncation visible and actionable instead of silently dropping the rest of a large group.
+            if (hidden > 0 && nodes.size() < leafBudget) {
+                nodes.add(new Node("+" + hidden + " · " + showMoreLabel, componentsLabel,
+                        2, parent, KIND_GROUP, AppDetailsFragment.ACTIVITIES, false, false, 0,
+                        groupTitle, null));
             }
         }
+    }
+
+    /** Display permission used on leaf subtitles: write permission wins for providers, matching earlier behaviour. */
+    @Nullable
+    private static String displayPermissionOf(@NonNull ComponentInfo info) {
+        if (info instanceof ServiceInfo) return ((ServiceInfo) info).permission;
+        if (info instanceof ProviderInfo) {
+            ProviderInfo provider = (ProviderInfo) info;
+            return provider.writePermission != null ? provider.writePermission : provider.readPermission;
+        }
+        if (info instanceof ActivityInfo) return ((ActivityInfo) info).permission;
+        return null;
+    }
+
+    /** All non-system permissions guarding a component, used to group entry points by shared protection. */
+    @NonNull
+    private static Set<String> appPermissionsOf(@NonNull ComponentInfo info) {
+        Set<String> result = new LinkedHashSet<>();
+        if (info instanceof ActivityInfo) addAppPermission(result, ((ActivityInfo) info).permission);
+        if (info instanceof ServiceInfo) addAppPermission(result, ((ServiceInfo) info).permission);
+        if (info instanceof ProviderInfo) {
+            ProviderInfo provider = (ProviderInfo) info;
+            addAppPermission(result, provider.readPermission);
+            addAppPermission(result, provider.writePermission);
+        }
+        return result;
+    }
+
+    private static void addAppPermission(@NonNull Set<String> out, @Nullable String permission) {
+        if (permission == null || permission.isEmpty()) return;
+        if (permission.startsWith("android.") || permission.startsWith("com.android.")) return;
+        out.add(permission);
     }
 
     @NonNull

@@ -58,6 +58,7 @@ public class AppDetailsActivity extends BaseActivity {
     private static final String EXTRA_BACK_TO_MAIN = "main";
     private static final String EXTRA_INITIAL_TAB = "tab";
     private static final String EXTRA_APPLY_TRACKER_SORT = "tracker_sort";
+    private static final String EXTRA_FOCUS_COMPONENT = "focus_component";
 
     @NonNull
     public static Intent getIntent(@NonNull Context context, @NonNull String packageName, @UserIdInt int userId) {
@@ -90,6 +91,21 @@ public class AppDetailsActivity extends BaseActivity {
      * permission view which already groups dangerous perms at the top via
      * {@code SORT_BY_DANGEROUS_PERMS}.
      */
+    /**
+     * Open the app details directly on the tab owning a component, filtered to that component's
+     * name so its row, switch and details are immediately visible (used by Component relations).
+     */
+    @NonNull
+    public static Intent getIntentForComponent(@NonNull Context context, @NonNull String packageName,
+                                               @UserIdInt int userId,
+                                               @AppDetailsFragment.Property int tab,
+                                               @NonNull String componentName) {
+        Intent intent = getIntent(context, packageName, userId);
+        intent.putExtra(EXTRA_INITIAL_TAB, tab);
+        intent.putExtra(EXTRA_FOCUS_COMPONENT, componentName);
+        return intent;
+    }
+
     @NonNull
     public static Intent getIntentForPermissions(@NonNull Context context, @NonNull String packageName,
                                                   @UserIdInt int userId) {
@@ -226,6 +242,11 @@ public class AppDetailsActivity extends BaseActivity {
             int initialTab = launchIntent.getIntExtra(EXTRA_INITIAL_TAB, -1);
             if (initialTab >= 0 && initialTab < mTabTitles.length) {
                 mViewPager.setCurrentItem(initialTab, false);
+            }
+            String focusComponent = launchIntent.getStringExtra(EXTRA_FOCUS_COMPONENT);
+            if (focusComponent != null && !focusComponent.isEmpty() && searchView != null) {
+                // Post so the component fragment's onResume has attached its query listener first.
+                searchView.post(() -> searchView.setQuery(focusComponent, true));
             }
             if (launchIntent.getBooleanExtra(EXTRA_APPLY_TRACKER_SORT, false)) {
                 model.setSortOrder(AppDetailsFragment.SORT_BY_TRACKERS, AppDetailsFragment.ACTIVITIES);
