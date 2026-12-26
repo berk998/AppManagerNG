@@ -41,6 +41,37 @@ public class FmTreeRootsTest {
     }
 
     @Test
+    public void androidMountAliasesAreCollapsedToOneVolume() throws Exception {
+        List<Object> roots = new ArrayList<>();
+        roots.add(root("/", "Root"));
+        roots.add(root("/storage/emulated/0", "External storage"));
+        roots.add(root("/sdcard", "sdcard alias"));
+        roots.add(root("/storage/self/primary", "primary alias"));
+        roots.add(root("/mnt/user/0/emulated/0", "0"));
+        roots.add(root("/mnt/media_rw/BDD7-1CE8", "BDD7-1CE8"));
+        roots.add(root("/storage/BDD7-1CE8", "SD card"));
+        roots.add(root("/storage/emulated/0/.AppManagerNGTrash", "Trash"));
+
+        Method dedupe = FmTreeAdapter.class.getDeclaredMethod("dedupeRoots", List.class);
+        dedupe.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        List<Object> result = (List<Object>) dedupe.invoke(null, roots);
+
+        assertEquals(4, result.size());
+        Field labelField = rootClass().getDeclaredField("label");
+        labelField.setAccessible(true);
+        List<String> labels = new ArrayList<>();
+        for (Object r : result) labels.add((String) labelField.get(r));
+        assertTrue(labels.contains("External storage"));
+        assertTrue(labels.contains("SD card"));
+        assertTrue(labels.contains("Trash"));
+        assertEquals(false, labels.contains("0"));
+        assertEquals(false, labels.contains("sdcard alias"));
+        assertEquals(false, labels.contains("primary alias"));
+        assertEquals(false, labels.contains("BDD7-1CE8"));
+    }
+
+    @Test
     public void duplicateAndNestedRootsAreDroppedButTrashStays() throws Exception {
         List<Object> roots = new ArrayList<>();
         roots.add(root("/", "Root"));

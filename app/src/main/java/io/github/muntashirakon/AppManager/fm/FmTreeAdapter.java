@@ -1005,7 +1005,7 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
     @NonNull
     private static String rootKey(@NonNull Path path) {
         String filePath = path.getFilePath();
-        if (filePath != null) return trimTrailingSlash(filePath);
+        if (filePath != null) return canonicalRootPath(filePath);
         Uri uri = path.getUri();
         if ("content".equals(uri.getScheme())) {
             try {
@@ -1016,13 +1016,45 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
                     String relative = colon < 0 ? "" : id.substring(colon + 1);
                     String root = ("primary".equals(volume) || "0".equals(volume))
                             ? "/storage/emulated/0" : "/storage/" + volume;
-                    return trimTrailingSlash(relative.isEmpty() ? root : root + "/" + relative);
+                    return canonicalRootPath(relative.isEmpty() ? root : root + "/" + relative);
                 }
             } catch (Exception ignored) {
                 // Fall through to the URI string: no reliable path for this provider.
             }
         }
         return uri.toString();
+    }
+
+    /**
+     * Android exposes the same storage volume through several mount points and symlinks
+     * (/storage/emulated/0, /sdcard, /mnt/user/0/emulated/0, /mnt/media_rw/<uuid>, ...).
+     * Canonicalize those aliases so dedupeRoots drops them as one location.
+     */
+    @NonNull
+    private static String canonicalRootPath(@NonNull String rawPath) {
+        String path = trimTrailingSlash(rawPath);
+        for (String alias : new String[]{"/sdcard", "/mnt/sdcard", "/storage/self/primary",
+                "/storage/emulated/legacy", "/mnt/emulated/0", "/data/media/0",
+                "/mnt/user/0/emulated/0", "/mnt/pass_through/0/emulated/0"}) {
+            if (path.equals(alias)) return "/storage/emulated/0";
+            if (path.startsWith(alias + "/")) return "/storage/emulated/0" + path.substring(alias.length());
+        }
+        if (path.startsWith("/mnt/media_rw/")) {
+            return "/storage/" + path.substring("/mnt/media_rw/".length());
+        }
+        if (path.startsWith("/mnt/pass_through/")) {
+            // /mnt/pass_through/<user>/<uuid>[/sub]
+            int slash = path.indexOf('/', "/mnt/pass_through/".length());
+            if (slash > 0) return "/storage/" + path.substring(slash + 1);
+        }
+        if (path.startsWith("/mnt/user/")) {
+            // /mnt/user/<user>/emulated/<user>[/sub]
+            int slash = path.indexOf('/', "/mnt/user/".length());
+            if (slash > 0 && path.startsWith("/emulated/", slash)) {
+                return "/storage" + path.substring(slash);
+            }
+        }
+        return path;
     }
 
     private static int pathLength(@NonNull Path path) {
