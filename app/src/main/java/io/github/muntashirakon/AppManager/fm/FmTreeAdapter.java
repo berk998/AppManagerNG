@@ -434,7 +434,7 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
                     Log.w(TAG, "Could not build tree root " + rootEntry.label, e);
                 }
             }
-            if (built.isEmpty()) {
+            if (rootNodes.isEmpty()) {
                 // Never publish a completely blank tree: fall back to the current folder's root.
                 try {
                     Path root = volumeRoot(current);
