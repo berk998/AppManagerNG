@@ -165,6 +165,13 @@
             android:checkable="true" />
 
         <com.google.android.material.chip.Chip
+            android:id="@+id/component_relations_filter_recent"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/component_relations_filter_recent"
+            android:checkable="true" />
+
+        <com.google.android.material.chip.Chip
             android:id="@+id/component_relations_sort"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content" />

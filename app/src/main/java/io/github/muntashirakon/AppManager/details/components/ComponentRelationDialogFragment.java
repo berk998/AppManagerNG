@@ -14,6 +14,7 @@ import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
 import android.widget.EditText;
+import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -84,6 +85,7 @@ public class ComponentRelationDialogFragment extends DialogFragment {
     private static final String STATE_BUDGET = "budget";
     private static final String STATE_ONLY_BLOCKED = "only_blocked";
     private static final String STATE_ONLY_EXPORTED = "only_exported";
+    private static final String STATE_ONLY_RECENT = "only_recent";
     private static final String STATE_SORT = "sort";
     private static final String STATE_UNDO = "undo";
 
@@ -132,6 +134,7 @@ public class ComponentRelationDialogFragment extends DialogFragment {
     @Nullable private Chip mSortChip;
     @Nullable private Chip mFilterBlockedChip;
     @Nullable private Chip mFilterExportedChip;
+    @Nullable private Chip mFilterRecentChip;
     @Nullable private Context mAppContext;
     @NonNull private List<ComponentRelationGraph.Node> mBuiltNodes = Collections.emptyList();
     @NonNull private List<ComponentRelationGraph.Node> mNodes = Collections.emptyList();
@@ -155,7 +158,9 @@ public class ComponentRelationDialogFragment extends DialogFragment {
     @NonNull private String mSearchQuery = "";
     private boolean mOnlyBlocked;
     private boolean mOnlyExported;
+    private boolean mOnlyRecent;
     @NonNull private ComponentRelationGraph.SortMode mSortMode = ComponentRelationGraph.SortMode.ORDER;
+    @NonNull private ComponentRelationObservability mObserved = ComponentRelationObservability.empty();
     private int mLeafBudget = ComponentRelationGraph.MAX_LEAVES;
     // Last seen size of each tab list (ACTIVITIES/SERVICES/RECEIVERS/PROVIDERS): a change means a
     // tab finished loading (or refreshed) since the tree was built, so group counts are stale.
@@ -242,6 +247,12 @@ public class ComponentRelationDialogFragment extends DialogFragment {
         mFilterExportedChip.setChecked(mOnlyExported);
         mFilterExportedChip.setOnCheckedChangeListener((button, checked) -> {
             mOnlyExported = checked;
+            applyView();
+        });
+        mFilterRecentChip = view.findViewById(R.id.component_relations_filter_recent);
+        mFilterRecentChip.setChecked(mOnlyRecent);
+        mFilterRecentChip.setOnCheckedChangeListener((button, checked) -> {
+            mOnlyRecent = checked;
             applyView();
         });
         mSortChip = view.findViewById(R.id.component_relations_sort);
@@ -360,6 +371,7 @@ public class ComponentRelationDialogFragment extends DialogFragment {
         outState.putInt(STATE_BUDGET, mLeafBudget);
         outState.putBoolean(STATE_ONLY_BLOCKED, mOnlyBlocked);
         outState.putBoolean(STATE_ONLY_EXPORTED, mOnlyExported);
+        outState.putBoolean(STATE_ONLY_RECENT, mOnlyRecent);
         outState.putString(STATE_SORT, mSortMode.name());
         ArrayList<String> roots = new ArrayList<>();
         for (String[] entry : mRootStack) {
@@ -391,6 +403,7 @@ public class ComponentRelationDialogFragment extends DialogFragment {
                 state.getInt(STATE_BUDGET, ComponentRelationGraph.MAX_LEAVES));
         mOnlyBlocked = state.getBoolean(STATE_ONLY_BLOCKED, false);
         mOnlyExported = state.getBoolean(STATE_ONLY_EXPORTED, false);
+        mOnlyRecent = state.getBoolean(STATE_ONLY_RECENT, false);
         try {
             mSortMode = ComponentRelationGraph.SortMode.valueOf(
                     state.getString(STATE_SORT, ComponentRelationGraph.SortMode.ORDER.name()));
@@ -501,6 +514,7 @@ public class ComponentRelationDialogFragment extends DialogFragment {
                 .append(context.getString(R.string.component_relations_help_how)).append("\n\n")
                 .append(context.getString(R.string.component_relations_help_undo)).append("\n")
                 .append(context.getString(R.string.component_relations_help_actions)).append("\n\n")
+                .append(context.getString(R.string.component_relations_help_observed)).append("\n\n")
                 .append(context.getString(R.string.component_relations_help_caution)).append("\n\n")
                 .append(context.getString(R.string.component_relations_help_types_title));
         for (int[] entry : entries) {
@@ -622,41 +636,33 @@ public class ComponentRelationDialogFragment extends DialogFragment {
     private String buildPreview(@NonNull Context context, @NonNull AppDetailsViewModel viewModel,
                                 @NonNull List<UndoTarget> targets, boolean freeze) {
         if (targets.isEmpty()) return "";
-        StringBuilder out = new StringBuilder("\n");
-        int exported = 0;
-        boolean entryPoint = false;
+        List<ComponentRelationObservability.Subject> subjects = new ArrayList<>(targets.size());
         Map<String, AppDetailsViewModel.ComponentIntentDetails> details = viewModel.getComponentIntentDetails();
         for (UndoTarget target : targets) {
             AppDetailsComponentItem item = findComponent(viewModel, target.name, target.property);
             if (item == null) continue;
-            if (item.item.exported) exported++;
             AppDetailsViewModel.ComponentIntentDetails info = details.get(target.name);
-            if (info != null && (info.actions.contains(Intent.ACTION_MAIN)
+            boolean entry = info != null && (info.actions.contains(Intent.ACTION_MAIN)
                     || info.categories.contains(Intent.CATEGORY_LAUNCHER)
-                    || info.categories.contains(Intent.CATEGORY_DEFAULT))) {
-                entryPoint = true;
-            }
+                    || info.categories.contains(Intent.CATEGORY_DEFAULT));
+            boolean running = item.item.processName != null
+                    && mObserved.runningProcesses.contains(item.item.processName);
+            subjects.add(new ComponentRelationObservability.Subject(
+                    target.name, item.item.exported, entry, running));
         }
-        if (exported > 0) {
-            out.append('\n').append(context.getString(R.string.component_relations_preview_exported, exported));
+        if (targets.size() == 1) {
+            return ComponentRelationObservability.previewText(context, subjects, freeze,
+                    context.getString(R.string.component_relations_preview_selected, 1, 1));
         }
-        if (freeze && entryPoint) {
-            out.append('\n').append(context.getString(R.string.component_relations_preview_entry));
+        StringBuilder out = new StringBuilder("\n");
+        int limit = Math.min(10, subjects.size());
+        for (int i = 0; i < limit; i++) {
+            if (i > 0) out.append(", ");
+            out.append(simpleName(subjects.get(i).name));
         }
-        if (freeze) {
-            out.append('\n').append(context.getString(R.string.component_relations_preview_risk));
-        }
-        if (targets.size() > 1) {
-            out.append('\n');
-            int limit = Math.min(10, targets.size());
-            for (int i = 0; i < limit; i++) {
-                if (i > 0) out.append(", ");
-                out.append(simpleName(targets.get(i).name));
-            }
-            if (targets.size() > limit) {
-                out.append('\n').append(context.getString(R.string.component_relations_preview_more,
-                        targets.size() - limit));
-            }
+        if (subjects.size() > limit) {
+            out.append('\n').append(context.getString(R.string.component_relations_preview_more,
+                    subjects.size() - limit));
         }
         return out.toString();
     }
@@ -746,21 +752,114 @@ public class ComponentRelationDialogFragment extends DialogFragment {
         if (targets.isEmpty()) return;
         int message = freeze ? R.string.component_relations_freeze_all_confirm
                 : R.string.component_relations_unfreeze_all_confirm;
-        String preview = buildPreview(context, viewModel, targets, freeze);
+        List<ComponentRelationObservability.Subject> subjects = new ArrayList<>(targets.size());
+        Map<String, AppDetailsViewModel.ComponentIntentDetails> details = viewModel.getComponentIntentDetails();
+        for (UndoTarget target : targets) {
+            AppDetailsComponentItem item = findComponent(viewModel, target.name, target.property);
+            if (item == null) continue;
+            AppDetailsViewModel.ComponentIntentDetails info = details.get(target.name);
+            boolean entry = info != null && (info.actions.contains(Intent.ACTION_MAIN)
+                    || info.categories.contains(Intent.CATEGORY_LAUNCHER)
+                    || info.categories.contains(Intent.CATEGORY_DEFAULT));
+            boolean running = item.item.processName != null
+                    && mObserved.runningProcesses.contains(item.item.processName);
+            subjects.add(new ComponentRelationObservability.Subject(
+                    target.name, item.item.exported, entry, running));
+        }
+        if (subjects.isEmpty()) return;
+
+        LinearLayout container = new LinearLayout(context);
+        container.setOrientation(LinearLayout.VERTICAL);
+        int padding = Math.round(16 * context.getResources().getDisplayMetrics().density);
+        container.setPadding(padding, 0, padding, 0);
+        TextView summary = new TextView(context);
+        TextView counter = new TextView(context);
+        counter.setTextAppearance(androidx.appcompat.R.style.TextAppearance_AppCompat_Body1);
+        List<CheckBox> boxes = new ArrayList<>(subjects.size());
+        MaterialButton selectAll = new MaterialButton(context);
+        selectAll.setText(R.string.component_relations_preview_select_all);
+        MaterialButton clearAll = new MaterialButton(context);
+        clearAll.setText(R.string.component_relations_preview_clear_all);
+        LinearLayout buttons = new LinearLayout(context);
+        buttons.addView(selectAll, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        buttons.addView(clearAll, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        // The list stays scrollable; above the cap only the first rows offer checkboxes, and the
+        // dialog states that explicitly so the counter never promises more than it can apply.
+        int shown = Math.min(subjects.size(), ComponentRelationGraph.MAX_PER_GROUP);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(context);
+        LinearLayout list = new LinearLayout(context);
+        list.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i < shown; i++) {
+            ComponentRelationObservability.Subject subject = subjects.get(i);
+            CheckBox box = new CheckBox(context);
+            StringBuilder label = new StringBuilder(simpleName(subject.name));
+            if (subject.exported) label.append(" · ").append(getString(R.string.component_relations_exported));
+            if (subject.running) label.append(" · ").append(getString(R.string.component_relations_running));
+            box.setText(label.toString());
+            box.setChecked(true);
+            boxes.add(box);
+            list.addView(box, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        }
+        scroll.addView(list);
+        Runnable updateSummary = () -> {
+            int selected = 0;
+            for (CheckBox box : boxes) if (box.isChecked()) selected++;
+            List<ComponentRelationObservability.Subject> chosen = new ArrayList<>();
+            for (int i = 0; i < boxes.size(); i++) {
+                if (boxes.get(i).isChecked()) chosen.add(subjects.get(i));
+            }
+            counter.setText(context.getString(R.string.component_relations_preview_selected,
+                    selected, subjects.size()));
+            summary.setText(context.getString(message, selected)
+                    + ComponentRelationObservability.previewText(context, chosen, freeze, ""));
+        };
+        selectAll.setOnClickListener(v -> {
+            for (CheckBox box : boxes) box.setChecked(true);
+            updateSummary.run();
+        });
+        clearAll.setOnClickListener(v -> {
+            for (CheckBox box : boxes) box.setChecked(false);
+            updateSummary.run();
+        });
+        for (CheckBox box : boxes) box.setOnCheckedChangeListener((b, checked) -> updateSummary.run());
+        container.addView(counter);
+        if (shown < subjects.size()) {
+            TextView capNote = new TextView(context);
+            capNote.setText(context.getString(R.string.component_relations_preview_cap,
+                    shown, subjects.size()));
+            capNote.setTextAppearance(androidx.appcompat.R.style.TextAppearance_AppCompat_Caption);
+            container.addView(capNote);
+        }
+        container.addView(buttons);
+        container.addView(summary);
+        container.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        updateSummary.run();
+
         new MaterialAlertDialogBuilder(context)
                 .setTitle(R.string.component_relations)
-                .setMessage(context.getString(message, targets.size()) + preview)
+                .setView(container)
                 .setPositiveButton(android.R.string.ok, (dialog, which) -> {
-                    String status = freeze ? Prefs.Blocking.getDefaultBlockingMethod()
-                            : ComponentRule.COMPONENT_TO_BE_DEFAULTED;
-                    for (UndoTarget target : targets) {
-                        AppDetailsComponentItem item = findComponent(viewModel, target.name, target.property);
-                        if (item == null) continue;
-                        mPendingToggleProperties.add(target.property);
-                        viewModel.updateRulesForComponent(item,
-                                ruleTypeFor(target.property), status);
+                    List<UndoTarget> chosenTargets = new ArrayList<>();
+                    for (int i = 0; i < boxes.size(); i++) {
+                        if (boxes.get(i).isChecked()) {
+                            UndoTarget target = targets.get(i);
+                            chosenTargets.add(target);
+                            AppDetailsComponentItem item = findComponent(viewModel,
+                                    target.name, target.property);
+                            if (item == null) continue;
+                            mPendingToggleProperties.add(target.property);
+                            viewModel.updateRulesForComponent(item,
+                                    ruleTypeFor(target.property),
+                                    freeze ? Prefs.Blocking.getDefaultBlockingMethod()
+                                            : ComponentRule.COMPONENT_TO_BE_DEFAULTED);
+                        }
                     }
-                    recordUndo(context, freeze, targets);
+                    if (!chosenTargets.isEmpty()) recordUndo(context, freeze, chosenTargets);
                 })
                 .setNegativeButton(R.string.close, null)
                 .show();
@@ -1169,13 +1268,18 @@ public class ComponentRelationDialogFragment extends DialogFragment {
             return;
         }
         final AppDetailsComponentItem rootItem = root;
+        final String packageName = rootItem.item.packageName;
+        final int userId = viewModel.getUserId();
         ThreadUtils.postOnBackgroundThread(() -> {
             ComponentRelationGraph.Graph graph = buildGraph(viewModel, activities, services, receivers,
                     providers, rootItem, mProperty, mLeafBudget);
+            ComponentRelationObservability observed = ComponentRelationObservability.collect(
+                    activities, services, receivers, providers, packageName, userId);
             if (generation != mReloadGeneration) return; // a newer tab/root won; drop stale result
             ThreadUtils.postOnMainThread(() -> {
                 if (isAdded() && generation == mReloadGeneration) {
                     mBuiltSignature = signature;
+                    mObserved = observed;
                     showNodes(graph.nodes, graph.groupMembers);
                 }
             });
@@ -1258,10 +1362,14 @@ public class ComponentRelationDialogFragment extends DialogFragment {
         options.hiddenGroupTitles = mHiddenGroups;
         options.onlyBlocked = mOnlyBlocked;
         options.onlyExported = mOnlyExported;
+        options.onlyRecent = mOnlyRecent;
+        options.recentComponentNames = mObserved.recentlyStartedComponents;
+        options.recentProcessNames = mObserved.recentlyStartedProcesses;
         List<ComponentRelationGraph.Node> visible = ComponentRelationGraph.visibleNodes(mNodes, options);
         mTreeView.setCollapsedGroups(mCollapsedGroups);
+        mTreeView.setObserved(mObserved);
         mTreeView.setNodes(visible);
-        boolean filtering = !mSearchQuery.trim().isEmpty() || mOnlyBlocked || mOnlyExported;
+        boolean filtering = !mSearchQuery.trim().isEmpty() || mOnlyBlocked || mOnlyExported || mOnlyRecent;
         mEmptyView.setText(filtering ? R.string.component_relations_no_results
                 : R.string.component_relations_no_links);
         mEmptyView.setVisibility(visible.size() > 1 ? View.GONE : View.VISIBLE);

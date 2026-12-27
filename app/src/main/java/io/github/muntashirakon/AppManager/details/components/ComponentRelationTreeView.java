@@ -56,6 +56,7 @@ public class ComponentRelationTreeView extends View {
 
     @NonNull private List<Node> mNodes = Collections.emptyList();
     @NonNull private Set<String> mCollapsedGroups = Collections.emptySet();
+    @NonNull private ComponentRelationObservability mObserved = ComponentRelationObservability.empty();
     // Ellipsized row labels, rebuilt only when the width or the node list changes: onDraw runs on
     // every scroll frame, and TextUtils.ellipsize per row per frame was the tree's main draw cost.
     @Nullable private String[] mTitleCache;
@@ -200,6 +201,13 @@ public class ComponentRelationTreeView extends View {
         ViewCompat.setAccessibilityDelegate(this, mAccessibilityHelper);
     }
 
+    /** Observed runtime badges appended to leaf subtitles; no dependency claims. */
+    public void setObserved(@NonNull ComponentRelationObservability observed) {
+        mObserved = observed;
+        mCacheDirty = true;
+        invalidate();
+    }
+
     /** Depth-1 group titles currently collapsed in the dialog; drawn as a ▸/▾ suffix on their headers. */
     public void setCollapsedGroups(@NonNull Set<String> collapsedGroups) {
         mCollapsedGroups = collapsedGroups;
@@ -262,7 +270,16 @@ public class ComponentRelationTreeView extends View {
             float textLeft = left + (node.depth > 0 ? mIndent : 10 * mDensity);
             float textWidth = right - textLeft - 10 * mDensity;
             mTitleCache[i] = ellipsizedTitle(node, textWidth);
-            mSubtitleCache[i] = TextUtils.ellipsize(node.subtitle, mSubtitlePaint, textWidth,
+            String subtitle = node.subtitle;
+            if (node.item != null) {
+                String process = node.item.item.processName;
+                if (process != null && mObserved.runningProcesses.contains(process)) {
+                    subtitle += " · " + getContext().getString(R.string.component_relations_running);
+                } else if (mObserved.isRecent(node.item.name, process)) {
+                    subtitle += " · " + getContext().getString(R.string.component_relations_recent_badge);
+                }
+            }
+            mSubtitleCache[i] = TextUtils.ellipsize(subtitle, mSubtitlePaint, textWidth,
                     TextUtils.TruncateAt.MIDDLE).toString();
         }
         mCacheWidth = viewWidth;

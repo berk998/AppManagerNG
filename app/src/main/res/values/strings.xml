@@ -2824,6 +2824,15 @@
     <string name="component_relations_compare_empty">These components share no relation groups</string>
     <string name="component_relations_compare_open">Open %1$s</string>
     <string name="component_relations_help_actions">Long-press a group header to export or import its rules; tap a component to jump to its row or compare its relations with another component.</string>
+    <string name="component_relations_filter_recent">Recently started</string>
+    <string name="component_relations_running">running now</string>
+    <string name="component_relations_recent_badge">recently started</string>
+    <string name="component_relations_help_observed">The "Recently started" filter and the "running now" / "recently started" badges use observed process state and (on Android 15+) system start history for this package only. They do not show which component called which.</string>
+    <string name="component_relations_preview_select_all">Select all</string>
+    <string name="component_relations_preview_clear_all">Clear all</string>
+    <string name="component_relations_preview_selected">Selected: %1$d of %2$d</string>
+    <string name="component_relations_preview_running">running process: %1$d</string>
+    <string name="component_relations_preview_cap">Showing the first %1$d of %2$d; only checked components are changed.</string>
     <string name="component_relations_tree_a11y">Tree of components related to the selected component</string>
     <string name="component_relations_activity">Activity</string>
     <string name="component_relations_service">Service</string>

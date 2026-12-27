@@ -2423,6 +2423,15 @@
     <string name="component_relations_compare_empty">У этих компонентов нет общих групп</string>
     <string name="component_relations_compare_open">Перейти к %1$s</string>
     <string name="component_relations_help_actions">Долгое нажатие на заголовок группы даёт экспорт и импорт правил; по компоненту можно перейти к его строке или сравнить его связи с другим компонентом.</string>
+    <string name="component_relations_filter_recent">Недавно запускались</string>
+    <string name="component_relations_running">запущен сейчас</string>
+    <string name="component_relations_recent_badge">недавно запускался</string>
+    <string name="component_relations_help_observed">Фильтр «Недавно запускались» и метки «запущен сейчас» / «недавно запускался» используют наблюдаемое состояние процессов и историю запусков системы (Android 15+) только для этого пакета; они не показывают, кто кого вызвал.</string>
+    <string name="component_relations_preview_select_all">Выбрать все</string>
+    <string name="component_relations_preview_clear_all">Снять все</string>
+    <string name="component_relations_preview_selected">Выбрано: %1$d из %2$d</string>
+    <string name="component_relations_preview_running">с запущенным процессом: %1$d</string>
+    <string name="component_relations_preview_cap">Показаны первые %1$d из %2$d; изменения применятся только к отмеченным.</string>
     <string name="component_relations_tree_a11y">Дерево компонентов, связанных с выбранным компонентом</string>
     <string name="component_relations_activity">Активность</string>
     <string name="component_relations_service">Служба</string>

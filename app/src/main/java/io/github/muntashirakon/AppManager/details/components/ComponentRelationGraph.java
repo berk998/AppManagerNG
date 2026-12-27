@@ -136,9 +136,19 @@ public final class ComponentRelationGraph {
         @NonNull public Set<String> hiddenGroupTitles = Collections.emptySet();
         public boolean onlyBlocked;
         public boolean onlyExported;
+        @NonNull public Set<String> recentComponentNames = Collections.emptySet();
+        @NonNull public Set<String> recentProcessNames = Collections.emptySet();
+        public boolean onlyRecent;
 
         public boolean hasAttributeFilters() {
-            return onlyBlocked || onlyExported;
+            return onlyBlocked || onlyExported || onlyRecent;
+        }
+
+        public boolean isRecent(@NonNull Node node) {
+            return recentComponentNames.contains(node.title)
+                    || (node.item != null && recentComponentNames.contains(node.item.name))
+                    || (node.item != null && node.item.item.processName != null
+                    && recentProcessNames.contains(node.item.item.processName));
         }
     }
 
@@ -375,7 +385,8 @@ public final class ComponentRelationGraph {
             }
             if (filtering && (!node.isComponent()
                     || (options.onlyBlocked && !node.blocked)
-                    || (options.onlyExported && !node.exported))) {
+                    || (options.onlyExported && !node.exported)
+                    || (options.onlyRecent && !options.isRecent(node)))) {
                 continue;
             }
             if (searching && !matchesText(node, needle)) continue;
