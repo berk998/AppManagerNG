@@ -184,6 +184,45 @@
 
     </com.google.android.material.chip.ChipGroup>
 
+    <LinearLayout
+        android:id="@+id/component_relations_crash_banner"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/padding_small"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:background="@drawable/component_relations_warning_background"
+        android:padding="@dimen/padding_small"
+        android:visibility="gone">
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/component_relations_crash_text"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/component_relations_freeze_crash_banner"
+            android:textAppearance="?attr/textAppearanceBodySmall" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/component_relations_crash_details"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:paddingStart="@dimen/padding_small"
+            android:paddingEnd="@dimen/padding_small"
+            android:text="@string/component_relations_freeze_crash_details" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/component_relations_crash_hide"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:paddingStart="@dimen/padding_small"
+            android:paddingEnd="@dimen/padding_small"
+            android:text="@string/component_relations_dismiss" />
+
+    </LinearLayout>
+
     <android.widget.ScrollView
         android:id="@+id/component_relations_scroll"
         android:layout_width="match_parent"

@@ -2833,6 +2833,16 @@
     <string name="component_relations_preview_selected">Selected: %1$d of %2$d</string>
     <string name="component_relations_preview_running">running process: %1$d</string>
     <string name="component_relations_preview_cap">Showing the first %1$d of %2$d; only checked components are changed.</string>
+    <string name="component_relations_cross_package">Matches in other apps</string>
+    <string name="component_relations_cross_title">Filter matches: %1$s</string>
+    <string name="component_relations_cross_scanning">Scanning installed apps…</string>
+    <string name="component_relations_cross_empty">No other apps share this intent filter</string>
+    <string name="component_relations_cross_caveat">These are overlapping manifest filters (action/category/authority/scheme), not proven calls between apps. Without root, Shizuku or ADB the list may be incomplete.</string>
+    <string name="component_relations_freeze_crash_title">After freezing</string>
+    <string name="component_relations_freeze_crash_banner">Logcat has an error naming a frozen component. Check the app.</string>
+    <string name="component_relations_freeze_crash_details">Details</string>
+    <string name="component_relations_dismiss">Dismiss</string>
+    <string name="component_relations_help_cross">For exported components, "Matches in other apps" lists other installed packages with an overlapping intent filter and clearly marks that this is not a call graph. After freezing from the tree, a compact banner appears only if logcat contains a component-not-found error naming a frozen component.</string>
     <string name="component_relations_tree_a11y">Tree of components related to the selected component</string>
     <string name="component_relations_activity">Activity</string>
     <string name="component_relations_service">Service</string>

@@ -135,6 +135,11 @@ public class ComponentRelationDialogFragment extends DialogFragment {
     @Nullable private Chip mFilterBlockedChip;
     @Nullable private Chip mFilterExportedChip;
     @Nullable private Chip mFilterRecentChip;
+    @Nullable private View mCrashBanner;
+    @Nullable private TextView mCrashText;
+    @NonNull private List<String> mCrashLines = Collections.emptyList();
+    @NonNull private final Set<String> mRecentlyFrozenNames = new HashSet<>();
+    private int mDiagnosticsGeneration;
     @Nullable private Context mAppContext;
     @NonNull private List<ComponentRelationGraph.Node> mBuiltNodes = Collections.emptyList();
     @NonNull private List<ComponentRelationGraph.Node> mNodes = Collections.emptyList();
@@ -255,6 +260,21 @@ public class ComponentRelationDialogFragment extends DialogFragment {
             mOnlyRecent = checked;
             applyView();
         });
+        mCrashBanner = view.findViewById(R.id.component_relations_crash_banner);
+        mCrashText = view.findViewById(R.id.component_relations_crash_text);
+        MaterialButton crashDetails = view.findViewById(R.id.component_relations_crash_details);
+        crashDetails.setOnClickListener(v -> {
+            if (mCrashLines.isEmpty()) return;
+            StringBuilder body = new StringBuilder();
+            for (String line : mCrashLines) body.append(line).append('\n');
+            new MaterialAlertDialogBuilder(requireContext())
+                    .setTitle(R.string.component_relations_freeze_crash_title)
+                    .setMessage(body.toString())
+                    .setPositiveButton(R.string.close, null)
+                    .show();
+        });
+        view.findViewById(R.id.component_relations_crash_hide)
+                .setOnClickListener(v -> mCrashBanner.setVisibility(View.GONE));
         mSortChip = view.findViewById(R.id.component_relations_sort);
         updateSortChip();
         mSortChip.setOnClickListener(v -> showSortDialog(context));
@@ -310,6 +330,10 @@ public class ComponentRelationDialogFragment extends DialogFragment {
             codes.add(3);
             actions.add(context.getString(R.string.component_relations_compare));
             codes.add(4);
+            if (node.item.item.exported) {
+                actions.add(context.getString(R.string.component_relations_cross_package));
+                codes.add(5);
+            }
             new MaterialAlertDialogBuilder(context)
                     .setTitle(node.title)
                     .setItems(actions.toArray(new String[0]), (dialog, which) -> {
@@ -326,6 +350,8 @@ public class ComponentRelationDialogFragment extends DialogFragment {
                             openComponentOnTab(context, viewModel, node);
                         } else if (code == 4) {
                             showCompareDialog(context, viewModel, node);
+                        } else if (code == 5) {
+                            showCrossPackageDialog(context, viewModel, node);
                         } else {
                             showStartReasons(context, node);
                         }
@@ -459,6 +485,7 @@ public class ComponentRelationDialogFragment extends DialogFragment {
                     // at once, no second tap needed).
                     mPendingToggleProperties.add(node.property);
                     recordUndo(context, !node.blocked, targets);
+                    scheduleFreezeDiagnostics(targets, !node.blocked);
                     viewModel.updateRulesForComponent(node.item, type, status);
                 })
                 .setNegativeButton(R.string.close, null)
@@ -514,7 +541,8 @@ public class ComponentRelationDialogFragment extends DialogFragment {
                 .append(context.getString(R.string.component_relations_help_how)).append("\n\n")
                 .append(context.getString(R.string.component_relations_help_undo)).append("\n")
                 .append(context.getString(R.string.component_relations_help_actions)).append("\n\n")
-                .append(context.getString(R.string.component_relations_help_observed)).append("\n\n")
+                .append(context.getString(R.string.component_relations_help_observed)).append("\n")
+                .append(context.getString(R.string.component_relations_help_cross)).append("\n\n")
                 .append(context.getString(R.string.component_relations_help_caution)).append("\n\n")
                 .append(context.getString(R.string.component_relations_help_types_title));
         for (int[] entry : entries) {
@@ -859,7 +887,10 @@ public class ComponentRelationDialogFragment extends DialogFragment {
                                             : ComponentRule.COMPONENT_TO_BE_DEFAULTED);
                         }
                     }
-                    if (!chosenTargets.isEmpty()) recordUndo(context, freeze, chosenTargets);
+                    if (!chosenTargets.isEmpty()) {
+                        recordUndo(context, freeze, chosenTargets);
+                        scheduleFreezeDiagnostics(chosenTargets, freeze);
+                    }
                 })
                 .setNegativeButton(R.string.close, null)
                 .show();
@@ -1065,6 +1096,78 @@ public class ComponentRelationDialogFragment extends DialogFragment {
         Toast.makeText(context, context.getString(message, applied, skipped), Toast.LENGTH_SHORT).show();
     }
 
+    private void showCrossPackageDialog(@NonNull Context context, @NonNull AppDetailsViewModel viewModel,
+                                        @NonNull ComponentRelationGraph.Node node) {
+        if (node.item == null) return;
+        Map<String, AppDetailsViewModel.ComponentIntentDetails> all = viewModel.getComponentIntentDetails();
+        AppDetailsViewModel.ComponentIntentDetails target = all.get(node.item.name);
+        if (target == null) target = all.get(simpleName(node.item.name));
+        if (target == null) target = new AppDetailsViewModel.ComponentIntentDetails();
+        final AppDetailsViewModel.ComponentIntentDetails targetDetails = target;
+        final Set<String> authorities = ComponentRelationCrossPackage.authoritiesOf(node.item.item);
+        final String packageName = node.item.item.packageName;
+        final int userId = viewModel.getUserId();
+        final int generation = ++mDiagnosticsGeneration;
+
+        AlertDialog progress = new MaterialAlertDialogBuilder(context)
+                .setTitle(context.getString(R.string.component_relations_cross_title, node.title))
+                .setMessage(R.string.component_relations_cross_scanning)
+                .setNegativeButton(R.string.close, null)
+                .setCancelable(false)
+                .show();
+        ThreadUtils.postOnBackgroundThread(() -> {
+            List<ComponentRelationCrossPackage.Match> matches = ComponentRelationCrossPackage.scan(
+                    context, packageName, targetDetails, authorities, userId);
+            ThreadUtils.postOnMainThread(() -> {
+                if (progress.isShowing()) progress.dismiss();
+                if (!isAdded() || generation != mDiagnosticsGeneration) return;
+                StringBuilder body = new StringBuilder(context.getString(R.string.component_relations_cross_caveat));
+                if (matches.isEmpty()) {
+                    body.append("\n\n").append(context.getString(R.string.component_relations_cross_empty));
+                } else {
+                    for (ComponentRelationCrossPackage.Match match : matches) {
+                        body.append("\n\n• ").append(match.label).append(" (").append(match.packageName)
+                                .append(") — ").append(match.components).append(' ').append(getString(R.string.component_relations_components));
+                        for (String key : match.keys) body.append("\n    ").append(key);
+                    }
+                }
+                new MaterialAlertDialogBuilder(context)
+                        .setTitle(context.getString(R.string.component_relations_cross_title, node.title))
+                        .setMessage(body.toString())
+                        .setPositiveButton(R.string.close, null)
+                        .show();
+            });
+        });
+    }
+
+    private void scheduleFreezeDiagnostics(@NonNull List<UndoTarget> targets, boolean freeze) {
+        if (!freeze || targets.isEmpty()) return;
+        Set<String> frozen = new HashSet<>();
+        for (UndoTarget target : targets) {
+            if (!target.wasBlocked) {
+                String simple = simpleName(target.name);
+                frozen.add(simple);
+                frozen.add(target.name);
+            }
+        }
+        if (frozen.isEmpty()) return;
+        mRecentlyFrozenNames.addAll(frozen);
+        final int generation = ++mDiagnosticsGeneration;
+        ThreadUtils.postOnBackgroundThread(() -> {
+            // Give the target app a moment to react to the newly disabled component.
+            SystemClock.sleep(2200);
+            List<String> lines = ComponentRelationFreezeDiagnostics.findCrashLines(
+                    ComponentRelationFreezeDiagnostics.readLogcatTail(), new HashSet<>(frozen));
+            if (lines.isEmpty()) return;
+            ThreadUtils.postOnMainThread(() -> {
+                if (!isAdded() || generation != mDiagnosticsGeneration) return;
+                mCrashLines = lines;
+                if (mCrashText != null) mCrashText.setText(lines.get(0));
+                if (mCrashBanner != null) mCrashBanner.setVisibility(View.VISIBLE);
+            });
+        });
+    }
+
     private void showStartReasons(@NonNull Context context, @NonNull ComponentRelationGraph.Node node) {
         if (node.item == null) return;
         String processName = node.item.item.processName;
@@ -1239,6 +1342,9 @@ public class ComponentRelationDialogFragment extends DialogFragment {
         mHiddenGroups.clear();
         mCollapsedGroups.clear();
         mUndoStack.clear();
+        mRecentlyFrozenNames.clear();
+        mCrashLines = Collections.emptyList();
+        mDiagnosticsGeneration++;
         mImportInput = null;
         if (mChipExplanation != null) mChipExplanation.removeCallbacks(mHideChipExplanation);
         mRelationChips.clear();

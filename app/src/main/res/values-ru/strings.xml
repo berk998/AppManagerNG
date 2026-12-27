@@ -2432,6 +2432,16 @@
     <string name="component_relations_preview_selected">Выбрано: %1$d из %2$d</string>
     <string name="component_relations_preview_running">с запущенным процессом: %1$d</string>
     <string name="component_relations_preview_cap">Показаны первые %1$d из %2$d; изменения применятся только к отмеченным.</string>
+    <string name="component_relations_cross_package">Совпадения в других приложениях</string>
+    <string name="component_relations_cross_title">Совпадения фильтров: %1$s</string>
+    <string name="component_relations_cross_scanning">Сканирую установленные приложения…</string>
+    <string name="component_relations_cross_empty">Других приложений с общим фильтром не найдено</string>
+    <string name="component_relations_cross_caveat">Это совпадения фильтров манифеста (действие/категория/authority/схема), а не доказанные вызовы между приложениями. Без рута, Shizuku или ADB список может быть неполным.</string>
+    <string name="component_relations_freeze_crash_title">После заморозки</string>
+    <string name="component_relations_freeze_crash_banner">В логах есть ошибка с именем замороженного компонента. Проверьте приложение.</string>
+    <string name="component_relations_freeze_crash_details">Подробнее</string>
+    <string name="component_relations_dismiss">Скрыть</string>
+    <string name="component_relations_help_cross">Для экспортируемых компонентов пункт «Совпадения в других приложениях» показывает пакеты с общим фильтром и честно помечает, что это не граф вызовов. После заморозки из дерева компактная плашка появляется только если в логах есть ошибка «компонент не найден» с именем замороженного компонента.</string>
     <string name="component_relations_tree_a11y">Дерево компонентов, связанных с выбранным компонентом</string>
     <string name="component_relations_activity">Активность</string>
     <string name="component_relations_service">Служба</string>
