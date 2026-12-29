@@ -50,7 +50,7 @@ jobs:
 
       - name: Run FLOSS unit tests (retry infra flakes only)
         shell: bash
-        run: bash scripts/ci-gradle-retry.sh :app:testFlossDebugUnitTest
+        run: bash scripts/ci-gradle-retry.sh :app:testFlossDebugUnitTest -I .github/ci-maven-mirror.gradle
 
       - name: Upload unit test reports on failure
         if: failure()

@@ -30,7 +30,7 @@ jobs:
 
       - name: Build Floss debug APK (retry infra flakes only)
         shell: bash
-        run: bash scripts/ci-gradle-retry.sh :app:assembleFlossDebug
+        run: bash scripts/ci-gradle-retry.sh :app:assembleFlossDebug -I .github/ci-maven-mirror.gradle
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

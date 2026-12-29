@@ -1,0 +1,22 @@
+// CI-only Gradle init script: GitHub-hosted runners share an egress IP that
+// Maven Central frequently rate-limits (HTTP 429) on large Robolectric jars.
+// Redirect mavenCentral() to Google's official Maven Central mirror, which
+// serves identical artifacts without the shared-IP throttle.
+import org.gradle.api.artifacts.repositories.MavenArtifactRepository
+
+def centralUrlPrefix = 'https://repo.maven.apache.org/maven2/'
+def mirrorUrl = 'https://maven-central.storage-download.googleapis.com/maven2/'
+
+def redirect = { repo ->
+    if (repo instanceof MavenArtifactRepository &&
+        repo.url.toString().startsWith(centralUrlPrefix)) {
+        repo.url = mirrorUrl
+    }
+}
+
+gradle.settingsEvaluated { settings ->
+    settings.pluginManagement.repositories.all { repo -> redirect(repo) }
+}
+gradle.allprojects { project ->
+    project.repositories.all { repo -> redirect(repo) }
+}
