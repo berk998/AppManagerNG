@@ -970,9 +970,22 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
         List<RootEntry> unique = new ArrayList<>();
         List<String> keptPaths = new ArrayList<>();
         Set<String> seenPaths = new HashSet<>();
+        Map<String, Integer> keptIndex = new LinkedHashMap<>();
         for (RootEntry r : roots) {
             String path = rootKey(r.path);
-            if (!seenPaths.add(path)) continue;
+            if (!seenPaths.add(path)) {
+                // The same physical volume can be reported through /mnt/media_rw/<uuid>
+                // and /storage/<uuid> in arbitrary order; prefer a human-readable label
+                // over a raw FAT volume ID such as "BDD7-1CE8".
+                Integer idx = keptIndex.get(path);
+                if (idx != null) {
+                    RootEntry kept = unique.get(idx);
+                    if (isRawVolumeId(kept.label) && !isRawVolumeId(r.label)) {
+                        unique.set(idx, new RootEntry(kept.path, r.label, kept.isLast));
+                    }
+                }
+                continue;
+            }
             // On-device test patches can hide a root without rebuilding the APK.
             if (PluginManager.dropFmRoot(path)) continue;
             boolean isTrash = path.contains(".AppManagerNGTrash");
@@ -988,12 +1001,17 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
             if (covered) continue;
             unique.add(r);
             keptPaths.add(path);
+            keptIndex.put(path, unique.size() - 1);
         }
         for (int i = 0; i < unique.size(); i++) {
             RootEntry r = unique.get(i);
             unique.set(i, new RootEntry(r.path, r.label, i == unique.size() - 1));
         }
         return unique;
+    }
+
+    private static boolean isRawVolumeId(@NonNull String label) {
+        return label.matches("(?i)[0-9a-f]{4}-[0-9a-f]{4}");
     }
 
     @NonNull
