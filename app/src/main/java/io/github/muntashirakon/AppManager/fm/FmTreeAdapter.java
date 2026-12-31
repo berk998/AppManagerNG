@@ -958,10 +958,9 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
             holder.itemView.setBackgroundColor(MaterialColors.getColor(holder.itemView,
                     com.google.android.material.R.attr.colorPrimaryContainer));
         } else if (checkedRow) {
-            int tint = MaterialColors.getColor(holder.itemView,
-                    com.google.android.material.R.attr.colorSecondaryContainer);
-            holder.itemView.setBackgroundColor(Color.argb(110,
-                    Color.red(tint), Color.green(tint), Color.blue(tint)));
+            // Full-strength secondary container: a translucent tint nearly vanishes on dark themes.
+            holder.itemView.setBackgroundColor(MaterialColors.getColor(holder.itemView,
+                    com.google.android.material.R.attr.colorSecondaryContainer));
         } else {
             holder.itemView.setBackgroundColor(Color.TRANSPARENT);
         }
