@@ -341,6 +341,11 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
         mAdapter.registerAdapterDataObserver(new RecyclerView.AdapterDataChangedObserver() {
             @Override
             public void onChanged() {
+                if (mTreeMode) {
+                    // List-mode scroll restoration must not drive the shared RecyclerView
+                    // while the tree adapter is attached, or opening a folder jumps to the top.
+                    return;
+                }
                 if (mAdapter.isInSelectionMode()) {
                     // Avoid setting a selection in selection mode (directory cannot be changed
                     // in selection mode anyway).
