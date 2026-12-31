@@ -48,6 +48,17 @@
                         tools:listitem="@layout/m3_preference" />
 
                     <com.google.android.material.button.MaterialButton
+                        android:id="@+id/fm_pane_up"
+                        style="@style/Widget.AppTheme.Button.IconButton"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:layout_gravity="center_vertical"
+                        android:layout_weight="0"
+                        android:contentDescription="@string/fm_bar_up"
+                        android:visibility="gone"
+                        app:icon="@drawable/ic_expand_less" />
+
+                    <com.google.android.material.button.MaterialButton
                         android:id="@+id/uri_edit"
                         style="@style/Widget.AppTheme.Button.IconButton"
                         android:layout_width="48dp"

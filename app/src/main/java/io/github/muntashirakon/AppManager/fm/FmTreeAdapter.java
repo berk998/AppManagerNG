@@ -5,6 +5,7 @@ package io.github.muntashirakon.AppManager.fm;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.text.TextUtils;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
@@ -727,6 +728,16 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
         holder.chevronView.setText(leaf ? "" : (node.expanded ? "▾" : "▸"));
         bindIcon(holder, node);
         holder.textView.setText(node.name);
+        // Only the active folder scrolls its full name; a marquee on every tree row is visual noise.
+        if (node.current) {
+            holder.textView.setSingleLine(true);
+            holder.textView.setEllipsize(TextUtils.TruncateAt.MARQUEE);
+            holder.textView.setMarqueeRepeatLimit(-1);
+            holder.textView.setSelected(true);
+        } else {
+            holder.textView.setSelected(false);
+            holder.textView.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        }
         holder.textView.setTypeface(node.current ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
         int color = MaterialColors.getColor(holder.textView,
                 node.current ? com.google.android.material.R.attr.colorOnPrimaryContainer

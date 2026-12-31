@@ -216,6 +216,12 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
     private final OnBackPressedCallback mGoUpBackPressedCallback = new OnBackPressedCallback(false) {
         @Override
         public void handleOnBackPressed() {
+            if (mActivity instanceof FmActivity && !((FmActivity) mActivity).isPaneFocused(FmFragment.this)) {
+                // In dual-pane mode the hardware Back button must go up in the pane with focus,
+                // not always in the main pane.
+                ((FmActivity) mActivity).goUpInFocusedPane();
+                return;
+            }
             if (mPathListAdapter != null && mPathListAdapter.getCurrentPosition() > 0) {
                 mModel.loadFiles(mPathListAdapter.calculateUri(mPathListAdapter.getCurrentPosition() - 1));
                 return;
@@ -276,8 +282,23 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
             public void onItemRangeChanged(int positionStart, int itemCount) {
                 onChanged();
             }
+
+            @Override
+            public void onItemRangeChanged(int positionStart, int itemCount, Object payload) {
+                onChanged();
+            }
+
+            @Override
+            public void onItemRangeRemoved(int positionStart, int itemCount) {
+                // Going up truncates the breadcrumb trail; keep the active segment visible.
+                onChanged();
+            }
         });
         pathListView.setAdapter(mPathListAdapter);
+        MaterialButton paneUpButton = view.findViewById(R.id.fm_pane_up);
+        if (paneUpButton != null) {
+            paneUpButton.setOnClickListener(v -> barGoUp());
+        }
         MaterialButton pathEditButton = view.findViewById(R.id.uri_edit);
         pathEditButton.setOnClickListener(v -> {
             Uri currentUri = mModel.getCurrentUri();
@@ -369,6 +390,7 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
         if (!mNoMenu) {
             mActivity.addMenuProvider(this, getViewLifecycleOwner(), Lifecycle.State.RESUMED);
         }
+        updatePaneUpButton();
         // Set observer
         mModel.getLastUriLiveData().observe(getViewLifecycleOwner(), uri1 -> {
             // force disable empty view
@@ -440,6 +462,7 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
             }
             mPathListAdapter.setAlternativeRootName(alternativeRootName);
             mGoUpBackPressedCallback.setEnabled(mPathListAdapter.getCurrentPosition() > 0);
+            updatePaneUpButton();
             if (!Objects.equals(uri1, mVolumeScanWarningAcceptedUri)) {
                 mVolumeScanWarningAcceptedUri = null;
             }
@@ -550,9 +573,7 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
     public void onAttach(@NonNull Context context) {
         super.onAttach(context);
         // Handle back press: The order MUST be kept same
-        if (!mNoMenu) {
-            requireActivity().getOnBackPressedDispatcher().addCallback(this, mGoUpBackPressedCallback);
-        }
+        requireActivity().getOnBackPressedDispatcher().addCallback(this, mGoUpBackPressedCallback);
         requireActivity().getOnBackPressedDispatcher().addCallback(this, mExitSelectionBackPressedCallback);
     }
 
@@ -643,6 +664,14 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
         mTreeMode = enable;
         requireContext().getSharedPreferences("fm_dual_pane", android.content.Context.MODE_PRIVATE)
                 .edit().putBoolean("tree_mode", enable).apply();
+        if (mRecyclerView.getLayoutManager() instanceof io.github.muntashirakon.view.AutoFitGridLayoutManager) {
+            // Tree rows carry indentation guides, date and action bar: always one column, including
+            // on wide screens and when dual-pane mode halves the pane width.
+            ((io.github.muntashirakon.view.AutoFitGridLayoutManager) mRecyclerView.getLayoutManager())
+                    .setAutoFit(!enable);
+            mRecyclerView.requestLayout();
+        }
+        updatePaneUpButton();
         if (mEmptyView != null) {
             mEmptyView.setVisibility(View.GONE);
         }
@@ -976,6 +1005,21 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
         return false;
     }
 
+    /** Shows an explicit ".." / Up action in each pane when dual-pane mode is active. */
+    public void updatePaneUpButton() {
+        if (!isAdded() || getView() == null) {
+            return;
+        }
+        MaterialButton upButton = getView().findViewById(R.id.fm_pane_up);
+        if (upButton == null) {
+            return;
+        }
+        boolean dualPane = mActivity instanceof FmActivity && ((FmActivity) mActivity).isDualPane();
+        boolean show = dualPane && (mNoMenu || !mTreeMode);
+        upButton.setVisibility(show ? View.VISIBLE : View.GONE);
+        upButton.setEnabled(mPathListAdapter != null && mPathListAdapter.getCurrentPosition() > 0);
+    }
+
     public void barRefresh() {
         if (mTreeMode && mTreeAdapter != null && mPathListAdapter != null) {
             Uri current = mPathListAdapter.getCurrentUri();
@@ -1149,7 +1193,7 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
         } else if (id == R.id.action_dual_pane) {
             if (mActivity instanceof FmActivity) {
                 FmActivity fmActivity = (FmActivity) mActivity;
-                fmActivity.cycleDualPaneMode();
+                fmActivity.toggleDualPane();
                 item.setChecked(fmActivity.isDualPane());
             }
             return true;

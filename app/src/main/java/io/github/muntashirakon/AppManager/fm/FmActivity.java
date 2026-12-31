@@ -22,6 +22,7 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.widget.LinearLayout;
 import android.widget.Toast;
 
@@ -199,6 +200,51 @@ public class FmActivity extends BaseActivity {
     // Dual-pane mode: 0 = follow screen orientation (default, Twig-style), 1 = always on, 2 = always off.
     private int mDualPaneMode;
     @Nullable private Options mMainPaneOptions;
+    private int mFocusedPaneContainerId = R.id.main_layout;
+
+    private final ViewTreeObserver.OnGlobalFocusChangeListener mPaneFocusListener =
+            (oldFocus, newFocus) -> {
+                int pane = paneContainerId(newFocus);
+                if (pane != 0 && pane != mFocusedPaneContainerId) {
+                    mFocusedPaneContainerId = pane;
+                    notifyPaneFocusChanged();
+                }
+            };
+
+    private static int paneContainerId(@Nullable View view) {
+        while (view != null) {
+            int id = view.getId();
+            if (id == R.id.main_layout || id == R.id.main_layout_second) {
+                return id;
+            }
+            view = view.getParent() instanceof View ? (View) view.getParent() : null;
+        }
+        return 0;
+    }
+
+    public boolean isPaneFocused(@NonNull FmFragment fragment) {
+        if (!isDualPane()) {
+            return true;
+        }
+        return mFocusedPaneContainerId == paneContainerId(fragment.getView());
+    }
+
+    /** Navigates up in the pane that currently owns focus (D-Pad / touch). */
+    public void goUpInFocusedPane() {
+        Fragment fragment = getSupportFragmentManager().findFragmentById(mFocusedPaneContainerId);
+        if (fragment instanceof FmFragment) {
+            ((FmFragment) fragment).barGoUp();
+        }
+    }
+
+    public void notifyPaneFocusChanged() {
+        for (int containerId : new int[]{R.id.main_layout, R.id.main_layout_second}) {
+            Fragment fragment = getSupportFragmentManager().findFragmentById(containerId);
+            if (fragment instanceof FmFragment) {
+                ((FmFragment) fragment).updatePaneUpButton();
+            }
+        }
+    }
 
     public boolean isDualPane() {
         if (mDualPaneMode == 1) return true;
@@ -207,7 +253,12 @@ public class FmActivity extends BaseActivity {
                 == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
     }
 
-    /** Cycles follow-orientation -> always on -> always off (the toolbar menu entry). */
+    /** Toggles the effective dual-pane state of the checkable toolbar menu entry. */
+    public void toggleDualPane() {
+        setDualPane(!isDualPane());
+    }
+
+    /** Cycles follow-orientation -> always on -> always off. */
     public void cycleDualPaneMode() {
         mDualPaneMode = (mDualPaneMode + 1) % 3;
         getSharedPreferences(DUAL_PANE_PREFS, MODE_PRIVATE)
@@ -236,8 +287,37 @@ public class FmActivity extends BaseActivity {
             Fragment secondFragment = getSupportFragmentManager().findFragmentById(R.id.main_layout_second);
             if (secondFragment != null) {
                 getSupportFragmentManager().beginTransaction().remove(secondFragment).commit();
+                // Make the removal visible immediately so a rapid toggle cannot race findFragmentById.
+                getSupportFragmentManager().executePendingTransactions();
             }
         }
+        for (int containerId : new int[]{R.id.main_layout, R.id.main_layout_second}) {
+            View container = findViewById(containerId);
+            if (container != null) {
+                final int id = containerId;
+                container.setOnTouchListener((v, event) -> {
+                    if (mFocusedPaneContainerId != id) {
+                        mFocusedPaneContainerId = id;
+                        notifyPaneFocusChanged();
+                    }
+                    return false;
+                });
+            }
+        }
+        invalidateOptionsMenu();
+        notifyPaneFocusChanged();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        getWindow().getDecorView().getViewTreeObserver().addOnGlobalFocusChangeListener(mPaneFocusListener);
+    }
+
+    @Override
+    protected void onStop() {
+        getWindow().getDecorView().getViewTreeObserver().removeOnGlobalFocusChangeListener(mPaneFocusListener);
+        super.onStop();
     }
 
     @Override
