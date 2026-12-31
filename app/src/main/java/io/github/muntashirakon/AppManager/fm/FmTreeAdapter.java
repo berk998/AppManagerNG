@@ -265,6 +265,8 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
 
 
     @NonNull private final List<Node> mNodes = new ArrayList<>();
+    private float mIndentOffsetPx;
+    @Nullable private RecyclerView mRecyclerViewRef;
     @Nullable private final Listener mListener;
     @Nullable private Node mCurrentNode;
     @NonNull private final Map<String, Path> mChecked = new LinkedHashMap<>();
@@ -747,9 +749,58 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
     @NonNull
     @Override
     public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+        if (parent instanceof RecyclerView) {
+            mRecyclerViewRef = (RecyclerView) parent;
+        }
         View view = LayoutInflater.from(parent.getContext())
                 .inflate(R.layout.item_fm_tree_node, parent, false);
         return new Holder(view);
+    }
+
+    public int getDepthAt(int position) {
+        synchronized (mNodes) {
+            return position >= 0 && position < mNodes.size() ? mNodes.get(position).depth : 0;
+        }
+    }
+
+    public void setRecyclerView(@NonNull RecyclerView recyclerView) {
+        mRecyclerViewRef = recyclerView;
+    }
+
+    public float getIndentOffsetPx() {
+        return mIndentOffsetPx;
+    }
+
+    /**
+     * Compresses guide columns from the left (auto tree indent): ancestor trunks scroll off
+     * while deep rows keep their relative indentation, freeing width for names.
+     */
+    public void setIndentOffsetPx(float offsetPx) {
+        mIndentOffsetPx = offsetPx;
+        if (mRecyclerViewRef == null) return;
+        for (int i = 0; i < mRecyclerViewRef.getChildCount(); i++) {
+            RecyclerView.ViewHolder vh = mRecyclerViewRef.getChildViewHolder(
+                    mRecyclerViewRef.getChildAt(i));
+            if (vh instanceof Holder) {
+                applyIndent((Holder) vh, ((Holder) vh).boundGuideLen);
+            }
+        }
+    }
+
+    private void applyIndent(@NonNull Holder holder, int guideLen) {
+        // Negative start padding shifts guide columns left inside the container (ancestor
+        // columns scroll off, the row's own branch stays visible) and shrinks the measured
+        // container width, pulling the chevron/icon/text left with it.
+        holder.guideContainer.setTranslationX(0);
+        holder.guideContainer.setPaddingRelative(-Math.round(mIndentOffsetPx), 0, 0, 0);
+    }
+
+    @Override
+    public void onViewAttachedToWindow(@NonNull Holder holder) {
+        super.onViewAttachedToWindow(holder);
+        // Prefetched holders attach without a fresh bind; re-apply the current indent so a
+        // row bound before the animation finished does not stay at the old offset.
+        applyIndent(holder, holder.boundGuideLen);
     }
 
     @Override
@@ -763,9 +814,11 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
         // Guide lines are drawn as real vertical/horizontal strokes that fill the full row
         // height (see GuideDrawable), not as centred glyphs which break between rows.
         int guideLen = node.guides.length();
-        // Every folder reserves one extra guide column for the elbow into its children, even
-        // while collapsed, so expanding a folder never shifts its row horizontally.
-        int columns = node.isDir ? Math.min(MAX_GUIDES, guideLen + 1) : guideLen;
+        // No reserved connector column: a folder occupies exactly its guide columns, so each
+        // deeper level (folders and files alike) shifts one column right from its parent.
+        int columns = guideLen;
+        holder.boundGuideLen = guideLen;
+        applyIndent(holder, guideLen);
         for (int i = 0; i < MAX_GUIDES; i++) {
             ImageView guide = holder.guides[i];
             if (i < guideLen) {
@@ -789,25 +842,6 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
                     guide.setTag(null);
                     guide.setOnClickListener(null);
                 }
-            } else if (i < columns) {
-                // Connector column. With visible children it bends down into their trunk;
-                // otherwise it only carries the branch straight through to the chevron column,
-                // so a collapsed folder shows no gap and no dangling vertical tail. Root
-                // folders have no incoming branch, so they draw only the bend.
-                guide.setVisibility(View.VISIBLE);
-                guide.setTag(null);
-                guide.setOnClickListener(null);
-                boolean fromLeft = guideLen > 0;
-                boolean bend = hasVisibleChildren;
-                boolean showConnector = bend || fromLeft;
-                Drawable old = guide.getDrawable();
-                if (showConnector && (!(old instanceof ConnectorDrawable)
-                        || ((ConnectorDrawable) old).fromLeft != fromLeft
-                        || ((ConnectorDrawable) old).bend != bend)) {
-                    guide.setImageDrawable(new ConnectorDrawable(holder.guideColor, fromLeft, bend));
-                } else if (!showConnector && old != null) {
-                    guide.setImageDrawable(null);
-                }
             } else {
                 guide.setVisibility(View.GONE);
                 guide.setOnClickListener(null);
@@ -816,6 +850,7 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
         // Carry the branch across the chevron column so the rounded line visibly reaches the
         // folder/file icon instead of stopping at the edge of the guide column.
         boolean hasBranch = guideLen > 0 || hasVisibleChildren;
+        holder.branchLine.setBend(node.isDir && hasVisibleChildren);
         holder.chevronView.setBackground(hasBranch ? holder.branchLine : null);
         holder.chevronView.setText(leaf ? "" : (node.expanded ? "▾" : "▸"));
         bindIcon(holder, node);
@@ -988,8 +1023,10 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
         final TextView checkView;
         final ImageView iconView;
         final ImageView[] guides = new ImageView[MAX_GUIDES];
+        final LinearLayout guideContainer;
+        int boundGuideLen;
         final int guideColor;
-        final Drawable branchLine;
+        final BranchLineDrawable branchLine;
 
         Holder(@NonNull View itemView) {
             super(itemView);
@@ -999,7 +1036,7 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
             dateView = itemView.findViewById(R.id.fm_tree_date);
             checkView = itemView.findViewById(R.id.fm_tree_check);
             iconView = itemView.findViewById(R.id.fm_tree_icon);
-            LinearLayout guideContainer = itemView.findViewById(R.id.fm_tree_guides);
+            guideContainer = itemView.findViewById(R.id.fm_tree_guides);
             guideColor = MaterialColors.getColor(itemView,
                     com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY);
             branchLine = new BranchLineDrawable(guideColor);
@@ -1284,50 +1321,9 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
     /** Horizontal continuation of a tree branch across the chevron column up to the row icon. */
     private static final class BranchLineDrawable extends Drawable {
         private final Paint paint;
+        private boolean bend;
 
         BranchLineDrawable(int color) {
-            paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            paint.setColor(color);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeCap(Paint.Cap.ROUND);
-        }
-
-        @Override
-        public void draw(@NonNull Canvas canvas) {
-            int w = getBounds().width();
-            int h = getBounds().height();
-            paint.setStrokeWidth(Math.max(1.5f, w / 28f));
-            canvas.drawLine(0, h / 2f, w * 0.92f, h / 2f, paint);
-        }
-
-        @Override
-        public void setAlpha(int alpha) {
-            paint.setAlpha(alpha);
-        }
-
-        @Override
-        public void setColorFilter(@Nullable ColorFilter colorFilter) {
-            paint.setColorFilter(colorFilter);
-        }
-
-        @Override
-        public int getOpacity() {
-            return android.graphics.PixelFormat.TRANSLUCENT;
-        }
-    }
-
-    /**
-     * Draws the elbow from an expanded folder's own branch into the vertical line of its
-     * children, continuing at the center of the next guide column.
-     */
-    private static final class ConnectorDrawable extends Drawable {
-        final boolean fromLeft;
-        final boolean bend;
-        private final Paint paint;
-
-        ConnectorDrawable(int color, boolean fromLeft, boolean bend) {
-            this.fromLeft = fromLeft;
-            this.bend = bend;
             paint = new Paint(Paint.ANTI_ALIAS_FLAG);
             paint.setColor(color);
             paint.setStyle(Paint.Style.STROKE);
@@ -1335,43 +1331,32 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
             paint.setStrokeJoin(Paint.Join.ROUND);
         }
 
+        void setBend(boolean bend) {
+            this.bend = bend;
+        }
+
         @Override
         public void draw(@NonNull Canvas canvas) {
             int w = getBounds().width();
             int h = getBounds().height();
-            float x = w / 2f;
             float half = h / 2f;
-            float stroke = Math.max(1.5f, w / 14f);
-            float r = Math.min(w * 0.45f, h * 0.18f);
-            paint.setStrokeWidth(stroke);
+            paint.setStrokeWidth(Math.max(1.5f, w / 28f));
             if (!bend) {
-                // Collapsed or still-loading folder: carry the branch straight through.
-                canvas.drawLine(0, half, w, half, paint);
+                canvas.drawLine(0, half, w * 0.92f, half, paint);
                 return;
             }
-            if (fromLeft) {
-                // One smooth elbow: branch in from the parent on the left, down into the
-                // children trunk; the branch to this folder's icon continues straight right
-                // from the junction.
-                canvas.drawLine(0, half, x - r, half, paint);
-                android.graphics.Path bend = new android.graphics.Path();
-                bend.moveTo(x - r, half);
-                bend.quadTo(x, half, x, half + r);
-                canvas.drawPath(bend, paint);
-            } else {
-                // Root folder has no incoming branch from the left: its branch to the icon
-                // and the children trunk are one bent line starting at the curve, with no
-                // straight segment drawn back to the trunk center (that left a small loop).
-                android.graphics.Path bend = new android.graphics.Path();
-                bend.moveTo(x + r, half);
-                bend.quadTo(x, half, x, half + r);
-                canvas.drawPath(bend, paint);
-                canvas.drawLine(x, half + r, x, h, paint);
-                canvas.drawLine(x + r, half, w, half, paint);
-                return;
-            }
+            // Bend down into the children trunk. The trunk x offset (8dp into the 28dp chevron
+            // column) is exactly the center of the children's own guide column, so the line
+            // continues straight into the next row with no jog.
+            float x = w * 0.286f;
+            float r = Math.min(x, h * 0.18f);
+            canvas.drawLine(0, half, x - r, half, paint);
+            android.graphics.Path path = new android.graphics.Path();
+            path.moveTo(x - r, half);
+            path.quadTo(x, half, x, half + r);
+            canvas.drawPath(path, paint);
             canvas.drawLine(x, half + r, x, h, paint);
-            canvas.drawLine(x, half, w, half, paint);
+            canvas.drawLine(x, half, w * 0.92f, half, paint);
         }
 
         @Override

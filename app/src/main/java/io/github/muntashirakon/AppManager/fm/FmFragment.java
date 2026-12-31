@@ -5,6 +5,7 @@ package io.github.muntashirakon.AppManager.fm;
 import static io.github.muntashirakon.AppManager.fm.FmTasks.FmTask.TYPE_CUT;
 import static io.github.muntashirakon.AppManager.utils.UIUtils.getSmallerText;
 
+import android.animation.ValueAnimator;
 import android.content.ContentResolver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -22,6 +23,7 @@ import android.text.SpannableStringBuilder;
 import android.text.TextUtils;
 import android.text.format.Formatter;
 import android.view.LayoutInflater;
+import android.view.animation.DecelerateInterpolator;
 import android.view.Menu;
 import android.view.MenuInflater;
 import android.view.MenuItem;
@@ -370,11 +372,21 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
         }
         mRecyclerView.addOnScrollListener(new androidx.recyclerview.widget.RecyclerView.OnScrollListener() {
             @Override
+            public void onScrollStateChanged(@NonNull androidx.recyclerview.widget.RecyclerView recyclerView, int newState) {
+                if (newState == androidx.recyclerview.widget.RecyclerView.SCROLL_STATE_IDLE && mTreeMode) {
+                    // The last fling frame may report no first-visible position; settle the
+                    // auto-indent target once scrolling stops.
+                    updateAutoTreeIndent();
+                }
+            }
+
+            @Override
             public void onScrolled(@NonNull androidx.recyclerview.widget.RecyclerView recyclerView, int dx, int dy) {
                 if (mTreeMode) {
                     // Tree mode replaces the speed-dial FAB with the action bar; setShown()
                     // would resurrect the FAB (SpeedDialView.show() resets visibility).
                     mFabGroup.setVisibility(View.GONE);
+                    updateAutoTreeIndent();
                     return;
                 }
                 if (mFolderShortInfo == null) {
@@ -738,6 +750,10 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
             }
             if (mRecyclerView != null) {
                 mRecyclerView.setAdapter(mTreeAdapter);
+                mTreeAdapter.setRecyclerView(mRecyclerView);
+                if (mIndentAnimator != null) mIndentAnimator.cancel();
+                mIndentTargetPx = 0f;
+                mTreeAdapter.setIndentOffsetPx(0);
                 if (mTreeDivider == null) {
                     mTreeDivider = new androidx.recyclerview.widget.RecyclerView.ItemDecoration() {
                         private final android.graphics.Paint paint = new android.graphics.Paint();
@@ -951,6 +967,8 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
                 io.github.muntashirakon.AppManager.fm.dialogs.OpenWithDialogFragment.TAG);
     }
 
+    private ValueAnimator mIndentAnimator;
+    private float mIndentTargetPx = -1f;
     private boolean mTreeBarBuilt;
     private boolean mTreeLoadStarted;
     @Nullable private androidx.recyclerview.widget.RecyclerView.ItemDecoration mTreeDivider;
@@ -1010,6 +1028,47 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
         bar.addView(button, new android.widget.LinearLayout.LayoutParams(
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                 android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    /** Gradually compresses guide columns when scrolled deep into the tree (auto tree indent). */
+    private void updateAutoTreeIndent() {
+        if (mTreeAdapter == null || mRecyclerView == null
+                || !(mRecyclerView.getLayoutManager() instanceof androidx.recyclerview.widget.LinearLayoutManager)) {
+            return;
+        }
+        androidx.recyclerview.widget.LinearLayoutManager lm =
+                (androidx.recyclerview.widget.LinearLayoutManager) mRecyclerView.getLayoutManager();
+        int first = lm.findFirstVisibleItemPosition();
+        int last = lm.findLastVisibleItemPosition();
+        if (first < 0) return;
+        int minDepth = Integer.MAX_VALUE;
+        for (int i = first; i <= last; i++) {
+            minDepth = Math.min(minDepth, mTreeAdapter.getDepthAt(i));
+        }
+        if (minDepth == Integer.MAX_VALUE) return;
+        int colW = Math.round(16 * getResources().getDisplayMetrics().density);
+        float target = Math.max(0, minDepth - 1) * (float) colW;
+        float current = mTreeAdapter.getIndentOffsetPx();
+        if (Math.abs(target - current) < 1f || target == mIndentTargetPx) return;
+        mIndentTargetPx = target;
+        if (mIndentAnimator != null) mIndentAnimator.cancel();
+        mIndentAnimator = ValueAnimator.ofFloat(current, target);
+        mIndentAnimator.setDuration(250);
+        mIndentAnimator.setInterpolator(new DecelerateInterpolator());
+        mIndentAnimator.addUpdateListener(a ->
+                mTreeAdapter.setIndentOffsetPx((Float) a.getAnimatedValue()));
+        mIndentAnimator.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(android.animation.Animator animation) {
+                // Holders bound or prefetched mid-animation can keep a stale offset (the
+                // per-frame loop only reaches attached children); one rebind at the settled
+                // value makes every visible row uniform.
+                if (Math.abs(mTreeAdapter.getIndentOffsetPx() - mIndentTargetPx) < 1f) {
+                    mTreeAdapter.notifyDataSetChanged();
+                }
+            }
+        });
+        mIndentAnimator.start();
     }
 
     public boolean barGoUp() {
