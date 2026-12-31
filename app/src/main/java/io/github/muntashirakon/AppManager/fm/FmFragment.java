@@ -222,6 +222,9 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
                 ((FmActivity) mActivity).goUpInFocusedPane();
                 return;
             }
+            if (mTreeMode && mTreeAdapter != null && mTreeAdapter.collapseLastExpanded()) {
+                return;
+            }
             if (mPathListAdapter != null && mPathListAdapter.getCurrentPosition() > 0) {
                 mModel.loadFiles(mPathListAdapter.calculateUri(mPathListAdapter.getCurrentPosition() - 1));
                 return;
@@ -461,7 +464,8 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
                 }
             }
             mPathListAdapter.setAlternativeRootName(alternativeRootName);
-            mGoUpBackPressedCallback.setEnabled(mPathListAdapter.getCurrentPosition() > 0);
+            mGoUpBackPressedCallback.setEnabled(mPathListAdapter.getCurrentPosition() > 0
+                    || (mTreeMode && mTreeAdapter != null && mTreeAdapter.hasExpandedFolder()));
             updatePaneUpButton();
             if (!Objects.equals(uri1, mVolumeScanWarningAcceptedUri)) {
                 mVolumeScanWarningAcceptedUri = null;
@@ -781,6 +785,9 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
                 mRecyclerView.setAdapter(mAdapter);
             }
         }
+        mGoUpBackPressedCallback.setEnabled((mPathListAdapter != null
+                && mPathListAdapter.getCurrentPosition() > 0)
+                || (enable && mTreeAdapter != null && mTreeAdapter.hasExpandedFolder()));
     }
 
     private void applyTreeBarPadding(boolean barVisible) {

@@ -685,6 +685,56 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
         }
     }
 
+    /** Whether any folder is currently expanded in the tree. */
+    public boolean hasExpandedFolder() {
+        synchronized (mNodes) {
+            for (Node node : mNodes) {
+                if (node.isDir && node.expanded && !node.children.isEmpty()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Collapses the deepest (last shown) expanded folder on Back before navigating up a directory.
+     * Returns false when there is nothing to collapse.
+     */
+    public boolean collapseLastExpanded() {
+        int position;
+        int removed = 0;
+        Node target;
+        synchronized (mNodes) {
+            position = -1;
+            for (int i = mNodes.size() - 1; i >= 0; i--) {
+                Node node = mNodes.get(i);
+                if (node.isDir && node.expanded && !node.children.isEmpty()) {
+                    position = i;
+                    break;
+                }
+            }
+            if (position < 0) {
+                return false;
+            }
+            target = mNodes.get(position);
+            target.expanded = false;
+            rememberExpansion(target.path.getUri().toString(), false);
+            saveExpansion();
+            int end = position + 1;
+            while (end < mNodes.size() && mNodes.get(end).depth > target.depth) {
+                end++;
+            }
+            removed = end - position - 1;
+            mNodes.subList(position + 1, end).clear();
+        }
+        if (removed > 0) {
+            notifyItemRangeRemoved(position + 1, removed);
+        }
+        notifyItemChanged(position);
+        return true;
+    }
+
     @NonNull
     @Override
     public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
@@ -706,10 +756,14 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
                 char kind = node.guides.charAt(i);
                 boolean ownBranch = i == guideLen - 1;
                 guide.setVisibility(View.VISIBLE);
+                boolean continuesDown = ownBranch && node.isDir && node.expanded
+                        && !node.children.isEmpty();
                 Drawable old = guide.getDrawable();
                 if (!(old instanceof GuideDrawable) || ((GuideDrawable) old).kind != kind
-                        || ((GuideDrawable) old).ownBranch != ownBranch) {
-                    guide.setImageDrawable(new GuideDrawable(kind, holder.guideColor, ownBranch));
+                        || ((GuideDrawable) old).ownBranch != ownBranch
+                        || ((GuideDrawable) old).continuesDown != continuesDown) {
+                    guide.setImageDrawable(new GuideDrawable(kind, holder.guideColor,
+                            ownBranch, continuesDown));
                 }
                 if (ownBranch) {
                     guide.setTag("fork_node_info");
@@ -1190,11 +1244,13 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
     private static final class GuideDrawable extends Drawable {
         final char kind;
         final boolean ownBranch;
+        final boolean continuesDown;
         private final Paint paint;
 
-        GuideDrawable(char kind, int color, boolean ownBranch) {
+        GuideDrawable(char kind, int color, boolean ownBranch, boolean continuesDown) {
             this.kind = kind;
             this.ownBranch = ownBranch;
+            this.continuesDown = continuesDown;
             paint = new Paint(Paint.ANTI_ALIAS_FLAG);
             paint.setColor(color);
             paint.setStyle(Paint.Style.STROKE);
@@ -1215,6 +1271,11 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
                 canvas.drawLine(x, 0, x, h, paint);
             } else {
                 canvas.drawLine(x, 0, x, half, paint);
+                // A last child with visible descendants must carry the vertical thread down to
+                // the next row, otherwise the line from folder to its files breaks at the dot.
+                if (continuesDown) {
+                    canvas.drawLine(x, half, x, h, paint);
+                }
             }
             if (ownBranch) {
                 float dot = Math.max(2.5f, w / 5f);
