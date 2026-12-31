@@ -75,6 +75,8 @@ public class RunningAppsAdapter extends MultiSelectionView.Adapter<MultiSelectio
     private boolean mHasPendingProcessItems;
     private boolean mHasPendingMemoryInfo;
     private boolean mUpdatePosted;
+    private boolean mHasLastFilterState;
+    private boolean mLastFilteredState;
 
     RunningAppsAdapter(@NonNull RunningAppsActivity activity) {
         super();
@@ -91,6 +93,15 @@ public class RunningAppsAdapter extends MultiSelectionView.Adapter<MultiSelectio
 
     public void setDeviceMemoryInfo(ProcMemoryInfo procMemoryInfo) {
         scheduleUpdate(null, procMemoryInfo, true);
+    }
+
+    /** Call when the filter/query changes, before the filtered list arrives from the worker. */
+    public void onFilterStateChanged() {
+        synchronized (mLock) {
+            mLastFilteredState = isFilteredState();
+            mHasLastFilterState = true;
+        }
+        notifyDataSetChanged();
     }
 
     /**
@@ -128,7 +139,8 @@ public class RunningAppsAdapter extends MultiSelectionView.Adapter<MultiSelectio
         ProcMemoryInfo memoryInfo;
         boolean hasProcessItems;
         boolean hasMemoryInfo;
-        DiffUtil.DiffResult diff;
+        boolean structuralChange;
+        DiffUtil.DiffResult diff = null;
         synchronized (mLock) {
             mUpdatePosted = false;
             hasProcessItems = mHasPendingProcessItems;
@@ -142,10 +154,30 @@ public class RunningAppsAdapter extends MultiSelectionView.Adapter<MultiSelectio
             if (hasMemoryInfo) {
                 mProcMemoryInfo = memoryInfo;
             }
-            diff = hasProcessItems ? AdapterUtils.calculateDiff(mProcessItems, next, 0) : null;
+            if (hasProcessItems) {
+                boolean filtered = isFilteredState();
+                // The adapter has a header at position 0 and, while empty, an empty-state row.
+                // DiffUtil cannot describe removal of that placeholder or a filter-mode switch,
+                // so those transitions must rebind the whole adapter; steady updates are offset
+                // by 1 for the header.
+                structuralChange = !mHasLastFilterState || filtered != mLastFilteredState
+                        || mProcessItems.isEmpty() != next.isEmpty();
+                mHasLastFilterState = true;
+                mLastFilteredState = filtered;
+                if (!structuralChange) {
+                    diff = DiffUtil.calculateDiff(new ProcessListDiffCallback(mProcessItems, next));
+                }
+                mProcessItems.clear();
+                mProcessItems.addAll(next);
+            } else {
+                structuralChange = false;
+            }
         }
         // Dispatch outside the lock so RecyclerView callbacks cannot deadlock with readers.
-        if (diff != null) {
+        if (structuralChange) {
+            notifyDataSetChanged();
+            notifySelectionChange();
+        } else if (diff != null) {
             diff.dispatchUpdatesTo(this);
             notifySelectionChange();
         } else if (hasMemoryInfo) {
@@ -659,6 +691,52 @@ public class RunningAppsAdapter extends MultiSelectionView.Adapter<MultiSelectio
             title = itemView.findViewById(R.id.empty_state_title);
             summary = itemView.findViewById(R.id.empty_state_summary);
             action = itemView.findViewById(R.id.empty_state_action);
+        }
+    }
+
+    /**
+     * Diffs process rows with a +1 offset for the memory-info header without inserting a null into
+     * mProcessItems (which is indexed directly by positionToProcessIndex).
+     */
+    static final class ProcessListDiffCallback extends DiffUtil.Callback {
+        @NonNull
+        private final List<?> mOldItems;
+        @NonNull
+        private final List<?> mNewItems;
+
+        ProcessListDiffCallback(@NonNull List<?> oldItems, @NonNull List<?> newItems) {
+            mOldItems = new ArrayList<>(oldItems);
+            mNewItems = new ArrayList<>(newItems);
+        }
+
+        @Override
+        public int getOldListSize() {
+            return 1 + mOldItems.size();
+        }
+
+        @Override
+        public int getNewListSize() {
+            return 1 + mNewItems.size();
+        }
+
+        @Override
+        public boolean areItemsTheSame(int oldItemPosition, int newItemPosition) {
+            if (oldItemPosition == 0 || newItemPosition == 0) {
+                return oldItemPosition == newItemPosition;
+            }
+            return java.util.Objects.equals(mOldItems.get(oldItemPosition - 1),
+                    mNewItems.get(newItemPosition - 1));
+        }
+
+        @Override
+        public boolean areContentsTheSame(int oldItemPosition, int newItemPosition) {
+            return false;
+        }
+
+        @Nullable
+        @Override
+        public Object getChangePayload(int oldItemPosition, int newItemPosition) {
+            return AdapterUtils.STUB;
         }
     }
 }

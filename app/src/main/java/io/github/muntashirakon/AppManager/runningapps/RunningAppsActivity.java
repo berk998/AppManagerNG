@@ -162,6 +162,7 @@ public class RunningAppsActivity extends BaseActivity implements MultiSelectionV
                     if (model != null) {
                         model.setQuery(query, type);
                     }
+                    if (mAdapter != null) mAdapter.onFilterStateChanged();
                 });
             }
         }
@@ -381,10 +382,12 @@ public class RunningAppsActivity extends BaseActivity implements MultiSelectionV
             if (!item.isChecked()) model.addFilter(FILTER_APPS);
             else model.removeFilter(FILTER_APPS);
             item.setChecked(!item.isChecked());
+            mAdapter.onFilterStateChanged();
         } else if (id == R.id.action_filter_user_apps) {
             if (!item.isChecked()) model.addFilter(FILTER_USER_APPS);
             else model.removeFilter(FILTER_USER_APPS);
             item.setChecked(!item.isChecked());
+            mAdapter.onFilterStateChanged();
         } else return super.onOptionsItemSelected(item);
         return true;
     }
@@ -452,6 +455,7 @@ public class RunningAppsActivity extends BaseActivity implements MultiSelectionV
         if (mSearchDebouncer != null) {
             mSearchDebouncer.onQueryTextChange(newText, type);
         } else model.setQuery(newText, type);
+        mAdapter.onFilterStateChanged();
         return true;
     }
 
@@ -664,6 +668,7 @@ public class RunningAppsActivity extends BaseActivity implements MultiSelectionV
         if (model != null) {
             model.clearFiltersAndQuery();
         }
+        if (mAdapter != null) mAdapter.onFilterStateChanged();
         invalidateOptionsMenu();
     }
 
