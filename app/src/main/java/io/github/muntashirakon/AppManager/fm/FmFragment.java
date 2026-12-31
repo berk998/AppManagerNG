@@ -751,6 +751,7 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
                 mTreeAdapter.setRecyclerView(mRecyclerView);
                 if (mIndentAnimator != null) mIndentAnimator.cancel();
                 mIndentTargetPx = 0f;
+                mIndentVisualPx = 0f;
                 mTreeAdapter.setIndentOffsetPx(0);
                 if (mTreeDivider == null) {
                     mTreeDivider = new androidx.recyclerview.widget.RecyclerView.ItemDecoration() {
@@ -828,13 +829,6 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
             if (showToggle) {
                 barToggle.setImageResource(visible
                         ? R.drawable.ic_chevron_right : R.drawable.ic_chevron_left);
-                if (barToggle.getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams) {
-                    android.view.ViewGroup.MarginLayoutParams lp =
-                            (android.view.ViewGroup.MarginLayoutParams) barToggle.getLayoutParams();
-                    lp.setMarginEnd(visible
-                            ? Math.round(44 * getResources().getDisplayMetrics().density) : 0);
-                    barToggle.setLayoutParams(lp);
-                }
             }
         }
         getView().post(() -> applyTreeBarPadding(visible));
@@ -851,7 +845,7 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
         boolean expected = mTreeMode && !mNoMenu && isTreeBarVisible();
         if (getView() == null || expected != barVisible) return; // mode changed since posting
         int barWidth = barVisible
-                ? Math.round(44 * getResources().getDisplayMetrics().density) : 0;
+                ? Math.round(52 * getResources().getDisplayMetrics().density) : 0;
         if (mRecyclerView != null) {
             mRecyclerView.setPaddingRelative(mRecyclerView.getPaddingStart(),
                     mRecyclerView.getPaddingTop(), barWidth, mRecyclerView.getPaddingBottom());
@@ -1006,6 +1000,7 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
 
     private ValueAnimator mIndentAnimator;
     private float mIndentTargetPx = -1f;
+    private float mIndentVisualPx;
     private boolean mTreeBarBuilt;
     private boolean mTreeLoadStarted;
     @Nullable private androidx.recyclerview.widget.RecyclerView.ItemDecoration mTreeDivider;
@@ -1033,8 +1028,9 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
         android.widget.LinearLayout button = new android.widget.LinearLayout(requireContext());
         button.setOrientation(android.widget.LinearLayout.VERTICAL);
         button.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
-        int pad = Math.round(3 * getResources().getDisplayMetrics().density);
-        button.setPadding(pad, pad, pad, pad);
+        int padH = Math.round(1 * getResources().getDisplayMetrics().density);
+        int padV = Math.round(6 * getResources().getDisplayMetrics().density);
+        button.setPadding(padH, padV, padH, padV);
         try {
             android.util.TypedValue ripple = new android.util.TypedValue();
             if (getContext().getTheme().resolveAttribute(
@@ -1054,9 +1050,9 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
         button.addView(icon, new android.widget.LinearLayout.LayoutParams(iconSize, iconSize));
         android.widget.TextView label = new android.widget.TextView(requireContext());
         label.setText(labelRes);
-        label.setTextSize(8);
+        label.setTextSize(7.5f);
         label.setGravity(android.view.Gravity.CENTER);
-        label.setMaxLines(1);
+        label.setMaxLines(2);
         label.setEllipsize(android.text.TextUtils.TruncateAt.END);
         button.addView(label, new android.widget.LinearLayout.LayoutParams(
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1086,21 +1082,27 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
         int colW = Math.round(16 * getResources().getDisplayMetrics().density);
         float target = Math.max(0, minDepth - 1) * (float) colW;
         float current = mTreeAdapter.getIndentOffsetPx();
-        if (Math.abs(target - current) < 1f || target == mIndentTargetPx) return;
+        if (target == mIndentTargetPx && Math.abs(target - mIndentVisualPx) < 1f) return;
         mIndentTargetPx = target;
         if (mIndentAnimator != null) mIndentAnimator.cancel();
-        mIndentAnimator = ValueAnimator.ofFloat(current, target);
+        // Start from the current visual offset so retargeting mid-animation does not snap back.
+        mIndentAnimator = ValueAnimator.ofFloat(mIndentVisualPx, target);
         mIndentAnimator.setDuration(250);
         mIndentAnimator.setInterpolator(new DecelerateInterpolator());
-        mIndentAnimator.addUpdateListener(a ->
-                mTreeAdapter.setIndentVisualOffsetPx((Float) a.getAnimatedValue()));
+        mIndentAnimator.addUpdateListener(a -> {
+            mIndentVisualPx = (Float) a.getAnimatedValue();
+            mTreeAdapter.setIndentVisualOffsetPx(mIndentVisualPx);
+        });
         mIndentAnimator.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(android.animation.Animator animation) {
-                // Commit the settled offset as real padding on visible holders (one layout
-                // pass); holders attaching later get it from bind/attach callbacks.
-                if (Math.abs(mTreeAdapter.getIndentOffsetPx() - mIndentTargetPx) >= 1f) {
-                    mTreeAdapter.setIndentOffsetPx(mIndentTargetPx);
+                // Commit only when this animator finishes naturally; a cancelled animator's
+                // end callback must not jump the offset to the next target mid-animation.
+                if (animation == mIndentAnimator) {
+                    mIndentVisualPx = mIndentTargetPx;
+                    if (Math.abs(mTreeAdapter.getIndentOffsetPx() - mIndentTargetPx) >= 1f) {
+                        mTreeAdapter.setIndentOffsetPx(mIndentTargetPx);
+                    }
                 }
             }
         });

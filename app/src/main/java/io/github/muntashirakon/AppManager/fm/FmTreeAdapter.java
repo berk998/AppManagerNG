@@ -391,7 +391,7 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
         notifyCheckedChanged(changed);
     }
 
-    /** Long-press on a row's checkbox selects every entry of that row's folder. */
+    /** Long-press on a row's checkbox toggles every entry of that row's folder. */
     public void selectAllInFolder(@NonNull Node node) {
         java.util.List<Node> siblings = new ArrayList<>();
         io.github.muntashirakon.io.Path parentPath = node.path.getParent();
@@ -426,9 +426,21 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
             siblings.add(node);
         }
         java.util.Set<String> changed = new HashSet<>(mChecked.keySet());
+        boolean allChecked = true;
+        for (Node sibling : siblings) {
+            if (!mChecked.containsKey(sibling.path.getUri().toString())) {
+                allChecked = false;
+                break;
+            }
+        }
+        // Toggle: a repeat long-press with everything already checked clears the folder.
         for (Node sibling : siblings) {
             String key = sibling.path.getUri().toString();
-            mChecked.put(key, sibling.path);
+            if (allChecked) {
+                mChecked.remove(key);
+            } else {
+                mChecked.put(key, sibling.path);
+            }
             changed.add(key);
         }
         notifyCheckedChanged(changed);
@@ -941,10 +953,18 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
                         : com.google.android.material.R.attr.colorOnSurface);
         holder.textView.setTextColor(color);
         holder.chevronView.setTextColor(0xFF2196F3);
-        holder.itemView.setBackgroundColor(node.current
-                ? MaterialColors.getColor(holder.itemView,
-                        com.google.android.material.R.attr.colorPrimaryContainer)
-                : Color.TRANSPARENT);
+        boolean checkedRow = mChecked.containsKey(node.path.getUri().toString());
+        if (node.current) {
+            holder.itemView.setBackgroundColor(MaterialColors.getColor(holder.itemView,
+                    com.google.android.material.R.attr.colorPrimaryContainer));
+        } else if (checkedRow) {
+            int tint = MaterialColors.getColor(holder.itemView,
+                    com.google.android.material.R.attr.colorSecondaryContainer);
+            holder.itemView.setBackgroundColor(Color.argb(110,
+                    Color.red(tint), Color.green(tint), Color.blue(tint)));
+        } else {
+            holder.itemView.setBackgroundColor(Color.TRANSPARENT);
+        }
         // Meta line: child counts for loaded folders, file size for files.
         holder.metaView.setText(metaText(holder.itemView.getContext(), node));
         if (node.lastModified <= 0) {
@@ -959,7 +979,7 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
         int rowWidth = holder.itemView.getWidth();
         int narrowThreshold = Math.round(500 * holder.itemView.getResources().getDisplayMetrics().density);
         holder.dateView.setVisibility(rowWidth > 0 && rowWidth < narrowThreshold ? View.GONE : View.VISIBLE);
-        boolean checked = mChecked.containsKey(node.path.getUri().toString());
+        boolean checked = checkedRow;
         holder.checkView.setText(checked ? "☑" : "☐");
         holder.checkView.setTextColor(MaterialColors.getColor(holder.checkView,
                 checked ? androidx.appcompat.R.attr.colorPrimary
