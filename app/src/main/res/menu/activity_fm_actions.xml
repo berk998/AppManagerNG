@@ -115,6 +115,13 @@
         app:showAsAction="never" />
 
     <item
+        android:id="@+id/action_tree_bar"
+        android:checkable="true"
+        android:icon="@drawable/ic_folder"
+        android:title="@string/fm_action_bar"
+        app:showAsAction="never" />
+
+    <item
         android:id="@+id/action_settings"
         android:icon="@drawable/ic_settings"
         android:title="@string/settings"

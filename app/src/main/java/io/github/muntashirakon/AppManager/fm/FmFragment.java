@@ -644,6 +644,11 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
             dualPaneItem.setVisible(!portrait);
             dualPaneItem.setChecked(((FmActivity) mActivity).isDualPane());
         }
+        MenuItem barItem = menu.findItem(R.id.action_tree_bar);
+        if (barItem != null) {
+            barItem.setVisible(mTreeMode);
+            barItem.setChecked(isTreeBarVisible());
+        }
         MenuItem pasteMenu = menu.findItem(R.id.action_paste);
         if (pasteMenu != null) {
             FmTasks.FmTask fmTask = FmTasks.getInstance().peek();
@@ -705,7 +710,7 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
         if (getView() != null) {
             buildTreeBar();
             View barWrap = getView().findViewById(R.id.fm_tree_actions_wrap);
-            boolean barVisible = enable && !mNoMenu;
+            boolean barVisible = enable && !mNoMenu && isTreeBarVisible();
             if (barWrap != null) {
                 // Second pane hides its bar so dual mode shows one centered bar (the main pane's,
                 // at its right edge = between the panes), like Twig.
@@ -811,10 +816,26 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
                 || (enable && mTreeAdapter != null && mTreeAdapter.hasExpandedFolder()));
     }
 
+    private boolean isTreeBarVisible() {
+        return requireContext().getSharedPreferences("fm_dual_pane", android.content.Context.MODE_PRIVATE)
+                .getBoolean("tree_bar_visible", true);
+    }
+
+    private void refreshTreeBarVisibility() {
+        if (getView() == null) return;
+        boolean visible = mTreeMode && !mNoMenu && isTreeBarVisible();
+        View barWrap = getView().findViewById(R.id.fm_tree_actions_wrap);
+        if (barWrap != null) {
+            barWrap.setVisibility(visible ? View.VISIBLE : View.GONE);
+        }
+        getView().post(() -> applyTreeBarPadding(visible));
+    }
+
     private void applyTreeBarPadding(boolean barVisible) {
-        if (getView() == null || mTreeMode != barVisible) return; // mode changed since posting
+        boolean expected = mTreeMode && !mNoMenu && isTreeBarVisible();
+        if (getView() == null || expected != barVisible) return; // mode changed since posting
         int barWidth = barVisible
-                ? Math.round(72 * getResources().getDisplayMetrics().density) : 0;
+                ? Math.round(52 * getResources().getDisplayMetrics().density) : 0;
         if (mRecyclerView != null) {
             mRecyclerView.setPaddingRelative(mRecyclerView.getPaddingStart(),
                     mRecyclerView.getPaddingTop(), barWidth, mRecyclerView.getPaddingBottom());
@@ -996,7 +1017,7 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
         android.widget.LinearLayout button = new android.widget.LinearLayout(requireContext());
         button.setOrientation(android.widget.LinearLayout.VERTICAL);
         button.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
-        int pad = Math.round(6 * getResources().getDisplayMetrics().density);
+        int pad = Math.round(3 * getResources().getDisplayMetrics().density);
         button.setPadding(pad, pad, pad, pad);
         try {
             android.util.TypedValue ripple = new android.util.TypedValue();
@@ -1013,11 +1034,11 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
         icon.setImageResource(iconRes);
         icon.setColorFilter(com.google.android.material.color.MaterialColors.getColor(
                 requireContext(), androidx.appcompat.R.attr.colorPrimary, android.graphics.Color.GRAY));
-        int iconSize = Math.round(24 * getResources().getDisplayMetrics().density);
+        int iconSize = Math.round(22 * getResources().getDisplayMetrics().density);
         button.addView(icon, new android.widget.LinearLayout.LayoutParams(iconSize, iconSize));
         android.widget.TextView label = new android.widget.TextView(requireContext());
         label.setText(labelRes);
-        label.setTextSize(9);
+        label.setTextSize(8);
         label.setGravity(android.view.Gravity.CENTER);
         label.setMaxLines(1);
         label.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -1056,15 +1077,14 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
         mIndentAnimator.setDuration(250);
         mIndentAnimator.setInterpolator(new DecelerateInterpolator());
         mIndentAnimator.addUpdateListener(a ->
-                mTreeAdapter.setIndentOffsetPx((Float) a.getAnimatedValue()));
+                mTreeAdapter.setIndentVisualOffsetPx((Float) a.getAnimatedValue()));
         mIndentAnimator.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(android.animation.Animator animation) {
-                // Holders bound or prefetched mid-animation can keep a stale offset (the
-                // per-frame loop only reaches attached children); one rebind at the settled
-                // value makes every visible row uniform.
-                if (Math.abs(mTreeAdapter.getIndentOffsetPx() - mIndentTargetPx) < 1f) {
-                    mTreeAdapter.notifyDataSetChanged();
+                // Commit the settled offset as real padding on visible holders (one layout
+                // pass); holders attaching later get it from bind/attach callbacks.
+                if (Math.abs(mTreeAdapter.getIndentOffsetPx() - mIndentTargetPx) >= 1f) {
+                    mTreeAdapter.setIndentOffsetPx(mIndentTargetPx);
                 }
             }
         });
@@ -1270,6 +1290,13 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
                 fmActivity.toggleDualPane();
                 item.setChecked(fmActivity.isDualPane());
             }
+            return true;
+        } else if (id == R.id.action_tree_bar) {
+            boolean visible = !isTreeBarVisible();
+            requireContext().getSharedPreferences("fm_dual_pane", android.content.Context.MODE_PRIVATE)
+                    .edit().putBoolean("tree_bar_visible", visible).apply();
+            item.setChecked(visible);
+            refreshTreeBarVisibility();
             return true;
         } else if (id == R.id.action_bookmarks) {
             mActivity.openDrawer();

@@ -202,6 +202,10 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
         final boolean isLast;
         @NonNull final String guides;
         final long lastModified;
+        final long length;
+        @NonNull final String lowerName;
+        String cachedSizeText;
+        String cachedDateText;
         boolean expanded;
         boolean loaded;
         boolean current;
@@ -210,9 +214,11 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
         @NonNull final List<Node> children = new ArrayList<>();
 
         Node(@NonNull Path path, @NonNull String name, int depth, boolean isDir, boolean isLast,
-             @NonNull String guides, long lastModified) {
+             @NonNull String guides, long lastModified, long length) {
             this.path = path;
             this.name = name;
+            this.lowerName = name.toLowerCase(java.util.Locale.ROOT);
+            this.length = length;
             this.depth = depth;
             this.isDir = isDir;
             this.isLast = isLast;
@@ -260,7 +266,8 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
         }
         int depth = parent == null ? 0 : parent.depth + 1;
         String name = info != null ? info.name : displayName(path);
-        return new Node(path, name, depth, isDir, isLast, guides, lastModified);
+        long length = info != null ? info.length : -1;
+        return new Node(path, name, depth, isDir, isLast, guides, lastModified, length);
     }
 
 
@@ -384,6 +391,49 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
         notifyCheckedChanged(changed);
     }
 
+    /** Long-press on a row's checkbox selects every entry of that row's folder. */
+    public void selectAllInFolder(@NonNull Node node) {
+        java.util.List<Node> siblings = new ArrayList<>();
+        io.github.muntashirakon.io.Path parentPath = node.path.getParent();
+        Node folderNode = parentPath != null ? findByPath(parentPath) : null;
+        if (folderNode != null && !folderNode.children.isEmpty()) {
+            siblings.addAll(folderNode.children);
+        } else if (node.isDir) {
+            // Root (or parent not in the flattened list): its visible child rows.
+            synchronized (mNodes) {
+                int start = mNodes.indexOf(node);
+                if (start >= 0) {
+                    for (int i = start + 1; i < mNodes.size(); i++) {
+                        Node kid = mNodes.get(i);
+                        if (kid.depth <= node.depth) break;
+                        if (kid.depth == node.depth + 1) siblings.add(kid);
+                    }
+                }
+            }
+        }
+        if (siblings.isEmpty()) {
+            synchronized (mNodes) {
+                for (Node candidate : mNodes) {
+                    io.github.muntashirakon.io.Path candidateParent = candidate.path.getParent();
+                    if (parentPath == null ? candidateParent == null
+                            : parentPath.equals(candidateParent)) {
+                        siblings.add(candidate);
+                    }
+                }
+            }
+        }
+        if (siblings.isEmpty()) {
+            siblings.add(node);
+        }
+        java.util.Set<String> changed = new HashSet<>(mChecked.keySet());
+        for (Node sibling : siblings) {
+            String key = sibling.path.getUri().toString();
+            mChecked.put(key, sibling.path);
+            changed.add(key);
+        }
+        notifyCheckedChanged(changed);
+    }
+
     public void clearChecked() {
         if (mChecked.isEmpty()) return;
         Set<String> changed = new HashSet<>(mChecked.keySet());
@@ -419,7 +469,7 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
                 // One unreadable root (e.g. an SD volume) must not abort the whole tree.
                 try {
                     Node rootNode = new Node(rootEntry.path, rootEntry.label, 0, true,
-                            rootEntry.isLast, "", lastModifiedOf(rootEntry.path));
+                            rootEntry.isLast, "", lastModifiedOf(rootEntry.path), -1);
                     if (rootEntry == bestRoot || rootEntry.path.equals(current)) {
                         List<Path> chain = new ArrayList<>();
                         for (Path p = current; p != null; p = p.getParent()) {
@@ -442,7 +492,7 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
                 try {
                     Path root = volumeRoot(current);
                     Node rootNode = new Node(root, displayName(root), 0, true, true, "",
-                            lastModifiedOf(root));
+                            lastModifiedOf(root), -1);
                     if (contains(root, current)) {
                         List<Path> chain = new ArrayList<>();
                         for (Path p = current; p != null; p = p.getParent()) {
@@ -790,9 +840,29 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
     private void applyIndent(@NonNull Holder holder, int guideLen) {
         // Negative start padding shifts guide columns left inside the container (ancestor
         // columns scroll off, the row's own branch stays visible) and shrinks the measured
-        // container width, pulling the chevron/icon/text left with it.
-        holder.guideContainer.setTranslationX(0);
-        holder.guideContainer.setPaddingRelative(-Math.round(mIndentOffsetPx), 0, 0, 0);
+        // container width, pulling the chevron/icon/text left with it. Skip unchanged values
+        // so binds and animation frames do not trigger redundant layout passes.
+        int pad = -Math.round(mIndentOffsetPx);
+        if (holder.lastIndentPadPx != pad) {
+            holder.lastIndentPadPx = pad;
+            holder.guideContainer.setPaddingRelative(pad, 0, 0, 0);
+        }
+        if (holder.itemView.getTranslationX() != 0f) {
+            holder.itemView.setTranslationX(0);
+        }
+    }
+
+    /** Cheap per-frame visual shift during the indent animation; no layout is triggered. */
+    public void setIndentVisualOffsetPx(float visualPx) {
+        if (mRecyclerViewRef == null) return;
+        float delta = -(visualPx - mIndentOffsetPx);
+        for (int i = 0; i < mRecyclerViewRef.getChildCount(); i++) {
+            RecyclerView.ViewHolder vh = mRecyclerViewRef.getChildViewHolder(
+                    mRecyclerViewRef.getChildAt(i));
+            if (vh instanceof Holder) {
+                vh.itemView.setTranslationX(delta);
+            }
+        }
     }
 
     @Override
@@ -827,9 +897,9 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
                 guide.setVisibility(View.VISIBLE);
                 boolean continuesDown = ownBranch && node.isDir && hasVisibleChildren;
                 Drawable old = guide.getDrawable();
-                if (!(old instanceof GuideDrawable) || ((GuideDrawable) old).kind != kind
-                        || ((GuideDrawable) old).ownBranch != ownBranch
-                        || ((GuideDrawable) old).continuesDown != continuesDown) {
+                if (old instanceof GuideDrawable) {
+                    ((GuideDrawable) old).configure(kind, ownBranch, continuesDown);
+                } else {
                     guide.setImageDrawable(new GuideDrawable(kind, holder.guideColor,
                             ownBranch, continuesDown));
                 }
@@ -870,15 +940,21 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
                 node.current ? com.google.android.material.R.attr.colorOnPrimaryContainer
                         : com.google.android.material.R.attr.colorOnSurface);
         holder.textView.setTextColor(color);
-        holder.chevronView.setTextColor(Color.parseColor("#2196F3"));
+        holder.chevronView.setTextColor(0xFF2196F3);
         holder.itemView.setBackgroundColor(node.current
                 ? MaterialColors.getColor(holder.itemView,
                         com.google.android.material.R.attr.colorPrimaryContainer)
                 : Color.TRANSPARENT);
         // Meta line: child counts for loaded folders, file size for files.
         holder.metaView.setText(metaText(holder.itemView.getContext(), node));
-        holder.dateView.setText(node.lastModified > 0
-                ? DATE_FORMAT.format(new Date(node.lastModified)) : "");
+        if (node.lastModified <= 0) {
+            holder.dateView.setText("");
+        } else {
+            if (node.cachedDateText == null) {
+                node.cachedDateText = DATE_FORMAT.format(new Date(node.lastModified));
+            }
+            holder.dateView.setText(node.cachedDateText);
+        }
         // In narrow (dual-pane portrait) widths the date column starves the name; drop it there.
         int rowWidth = holder.itemView.getWidth();
         int narrowThreshold = Math.round(500 * holder.itemView.getResources().getDisplayMetrics().density);
@@ -895,6 +971,10 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
             if (mChecked.containsKey(key)) mChecked.remove(key);
             else mChecked.put(key, node.path);
             notifyItemChanged(at);
+        });
+        holder.checkView.setOnLongClickListener(v -> {
+            selectAllInFolder(node);
+            return true;
         });
         holder.chevronView.setOnClickListener(v -> {
             int at = holder.getBindingAdapterPosition();
@@ -951,37 +1031,43 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
     }
 
     private void bindIcon(@NonNull Holder holder, @NonNull Node node) {
-        int res;
-        int tint;
-        if (node.isDir) {
-            res = R.drawable.ic_folder;
-            tint = Color.parseColor("#FFB300");
-        } else {
-            String name = node.name.toLowerCase(java.util.Locale.ROOT);
-            if (name.endsWith(".zip") || name.endsWith(".7z") || name.endsWith(".rar")
-                    || name.endsWith(".tar") || name.endsWith(".gz") || name.endsWith(".xz")
-                    || name.endsWith(".bz2") || name.endsWith(".zst")
-                    || name.endsWith(".tgz") || name.endsWith(".txz")) {
-                res = R.drawable.ic_archive;
-                tint = Color.parseColor("#FB8C00");
-            } else if (name.endsWith(".jpg") || name.endsWith(".jpeg") || name.endsWith(".png")
-                    || name.endsWith(".gif") || name.endsWith(".webp") || name.endsWith(".bmp")
-                    || name.endsWith(".svg")) {
-                res = R.drawable.ic_image;
-                tint = Color.parseColor("#42A5F5");
-            } else {
-                res = R.drawable.ic_description;
-                tint = Color.parseColor("#90CAF9");
-            }
-        }
-        if (!node.isDir && node.name.toLowerCase(java.util.Locale.ROOT).endsWith(".apk")) {
+        if (!node.isDir && node.lowerName.endsWith(".apk")) {
             android.graphics.drawable.Drawable apkIcon = apkIconFor(holder, node);
             if (apkIcon != null) {
+                holder.lastIconRes = -1;
                 holder.iconView.setImageDrawable(apkIcon);
                 holder.iconView.setColorFilter(null);
                 return;
             }
         }
+        final int res;
+        final int tint;
+        if (node.isDir) {
+            res = R.drawable.ic_folder;
+            tint = 0xFFFFB300;
+        } else if (node.lowerName.endsWith(".zip") || node.lowerName.endsWith(".7z")
+                || node.lowerName.endsWith(".rar") || node.lowerName.endsWith(".tar")
+                || node.lowerName.endsWith(".gz") || node.lowerName.endsWith(".xz")
+                || node.lowerName.endsWith(".bz2") || node.lowerName.endsWith(".zst")
+                || node.lowerName.endsWith(".tgz") || node.lowerName.endsWith(".txz")) {
+            res = R.drawable.ic_archive;
+            tint = 0xFFFB8C00;
+        } else if (node.lowerName.endsWith(".jpg") || node.lowerName.endsWith(".jpeg")
+                || node.lowerName.endsWith(".png") || node.lowerName.endsWith(".gif")
+                || node.lowerName.endsWith(".webp") || node.lowerName.endsWith(".bmp")
+                || node.lowerName.endsWith(".svg")) {
+            res = R.drawable.ic_image;
+            tint = 0xFF42A5F5;
+        } else {
+            res = R.drawable.ic_description;
+            tint = 0xFF90CAF9;
+        }
+        if (holder.lastIconRes == res && holder.lastIconTint == tint
+                && holder.iconView.getDrawable() != null) {
+            return;
+        }
+        holder.lastIconRes = res;
+        holder.lastIconTint = tint;
         holder.iconView.setImageResource(res);
         holder.iconView.setColorFilter(tint);
     }
@@ -1002,12 +1088,11 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
             }
             return sb.toString();
         }
-        try {
-            long len = node.path.length();
-            return len >= 0 ? android.text.format.Formatter.formatShortFileSize(context, len) : "";
-        } catch (Exception e) {
-            return "";
+        if (node.cachedSizeText == null) {
+            node.cachedSizeText = node.length >= 0
+                    ? android.text.format.Formatter.formatShortFileSize(context, node.length) : "";
         }
+        return node.cachedSizeText;
     }
 
     @Override
@@ -1027,6 +1112,9 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
         int boundGuideLen;
         final int guideColor;
         final BranchLineDrawable branchLine;
+        int lastIconRes = -1;
+        int lastIconTint;
+        int lastIndentPadPx = Integer.MIN_VALUE;
 
         Holder(@NonNull View itemView) {
             super(itemView);
@@ -1239,11 +1327,13 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
         final boolean directory;
         @NonNull final String name;
         final long lastModified;
+        final long length;
 
         EntryInfo(@NonNull Path path) {
             this.path = path;
             boolean dir = false;
             long lm = 0;
+            long len = -1;
             try {
                 dir = path.isDirectory();
             } catch (Exception ignored) {
@@ -1253,7 +1343,12 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
             } catch (Exception ignored) {
                 // date stays blank for unreadable entries
             }
+            try {
+                len = path.length();
+            } catch (Exception ignored) {
+            }
             this.directory = dir;
+            this.length = len;
             this.name = displayName(path);
             this.lastModified = lm;
         }
@@ -1321,6 +1416,7 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
     /** Horizontal continuation of a tree branch across the chevron column up to the row icon. */
     private static final class BranchLineDrawable extends Drawable {
         private final Paint paint;
+        private final android.graphics.Path path = new android.graphics.Path();
         private boolean bend;
 
         BranchLineDrawable(int color) {
@@ -1351,7 +1447,7 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
             float x = w * 0.286f;
             float r = Math.min(x, h * 0.18f);
             canvas.drawLine(0, half, x - r, half, paint);
-            android.graphics.Path path = new android.graphics.Path();
+            path.reset();
             path.moveTo(x - r, half);
             path.quadTo(x, half, x, half + r);
             canvas.drawPath(path, paint);
@@ -1376,10 +1472,11 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
     }
 
     private static final class GuideDrawable extends Drawable {
-        final char kind;
-        final boolean ownBranch;
-        final boolean continuesDown;
+        private char kind;
+        private boolean ownBranch;
+        private boolean continuesDown;
         private final Paint paint;
+        private final android.graphics.Path path = new android.graphics.Path();
 
         GuideDrawable(char kind, int color, boolean ownBranch, boolean continuesDown) {
             this.kind = kind;
@@ -1390,6 +1487,12 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeCap(Paint.Cap.ROUND);
             paint.setStrokeJoin(Paint.Join.ROUND);
+        }
+
+        void configure(char kind, boolean ownBranch, boolean continuesDown) {
+            this.kind = kind;
+            this.ownBranch = ownBranch;
+            this.continuesDown = continuesDown;
         }
 
         @Override
@@ -1410,10 +1513,10 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
             if (last && !continuesDown) {
                 // Final file or folder: smooth quarter-turn from the vertical trunk into the row.
                 canvas.drawLine(x, 0, x, half - r, paint);
-                android.graphics.Path corner = new android.graphics.Path();
-                corner.moveTo(x, half - r);
-                corner.quadTo(x, half, x + r, half);
-                canvas.drawPath(corner, paint);
+                path.reset();
+                path.moveTo(x, half - r);
+                path.quadTo(x, half, x + r, half);
+                canvas.drawPath(path, paint);
                 canvas.drawLine(x + r, half, w, half, paint);
                 return;
             }
@@ -1421,10 +1524,10 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
             // the trunk runs unbroken through the junction and the branch to the row curves
             // out of it, so there is no notch between the vertical line and the horizontal.
             canvas.drawLine(x, 0, x, h, paint);
-            android.graphics.Path corner = new android.graphics.Path();
-            corner.moveTo(x, half - r);
-            corner.quadTo(x, half, x + r, half);
-            canvas.drawPath(corner, paint);
+            path.reset();
+            path.moveTo(x, half - r);
+            path.quadTo(x, half, x + r, half);
+            canvas.drawPath(path, paint);
             // Continue only from where the curve lands; drawing the horizontal from the trunk
             // center as well leaves a small lens-shaped tail between curve and straight line.
             canvas.drawLine(x + r, half, w, half, paint);

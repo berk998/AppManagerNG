@@ -5907,6 +5907,7 @@ Components removed: %8$s</string>
     <string name="fm_delete_system_data">Warning: this location holds system or app-private data (settings, accounts, app data). Deleting it can erase settings and app data and may destabilise the system.</string>
     <string name="fm_delete_android_data">Warning: this is an app data folder. Deleting it erases that app\'s data and settings; the app itself may stop working until its data is recreated.</string>
     <string name="fm_tree_view">Folder tree</string>
+    <string name="fm_action_bar">Action panel</string>
     <string name="fm_dual_pane">Two panes</string>
     <string name="fm_bar_up">Up</string>
     <string name="fm_bar_move">Move</string>

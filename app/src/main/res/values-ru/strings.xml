@@ -6073,6 +6073,7 @@
     <string name="fm_delete_system_data">Внимание: здесь хранятся системные или приватные данные приложений (настройки, аккаунты, данные приложений). Удаление может стереть настройки и данные и дестабилизировать систему.</string>
     <string name="fm_delete_android_data">Внимание: это папка данных приложения. Удаление сотрёт данные и настройки этого приложения; само приложение может перестать работать, пока его данные не создадутся заново.</string>
     <string name="fm_tree_view">Дерево папок</string>
+    <string name="fm_action_bar">Панель действий</string>
     <string name="fm_dual_pane">Две панели</string>
     <string name="fm_bar_up">Вверх</string>
     <string name="fm_bar_move">Переместить</string>
