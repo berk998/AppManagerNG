@@ -237,6 +237,14 @@ public class AppUsageStatsManager {
                 }
             }
         }
+        packageUsageInfo.timesOpened = usage.accessCount;
+        packageUsageInfo.lastUsageTime = usage.lastUsed;
+        packageUsageInfo.screenTime = usage.screenTime;
+        int uid = applicationInfo != null ? applicationInfo.uid : 0;
+        SparseArrayCompat<DataUsage> mobileData = getMobileData(range);
+        SparseArrayCompat<DataUsage> wifiData = getWifiData(range);
+        packageUsageInfo.mobileData = mobileData.containsKey(uid) ? mobileData.get(uid) : DataUsage.EMPTY;
+        packageUsageInfo.wifiData = wifiData.containsKey(uid) ? wifiData.get(uid) : DataUsage.EMPTY;
         packageUsageInfo.entries = usage.entries;
         return packageUsageInfo;
     }
