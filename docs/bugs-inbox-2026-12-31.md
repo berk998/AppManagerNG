@@ -25,4 +25,4 @@
 - `CodeEditorFragment` + строки RU/EN: пункт «Показывать непечатные символы» включает и бейджи скрытого Юникода, и отрисовку пробелов/табов/переводов строк Sora.
 - `AppUsageStatsManager.getUsageStatsForPackage`: присваиваются `timesOpened`, `lastUsageTime`, `screenTime`, `mobileData`, `wifiData`.
 
-План проверки батча: локальные юнит-тесты → `amng-local-build :app:assembleFlossDebug` + `amng-verify` (смоук на устройстве) → один пуш в `github-ci main` → один прогон `CI` (`:app:testFlossDebugUnitTest`, 5529+ тестов на x86_64). Без rerun/dispatch/force-push без решения пользователя.
+Итог проверки: локальные plain-JUnit тесты PASS (8/8), `amng-local-build :app:assembleFlossDebug` PASS, APK установлен на устройство, но UI-смоук `amng-verify` не выполнен из-за заблокированного экрана (нужно разблокировать и повторить). Один пуш `a032c238..4eec935b` в `github-ci main`, **один** CI run `52939054525` → `success` (`:app:testFlossDebugUnitTest`, 10m45s), анонимный HTTP 200. Повторных запусков, dispatch, force-push, ответов на 4PDA/GitHub не было.
