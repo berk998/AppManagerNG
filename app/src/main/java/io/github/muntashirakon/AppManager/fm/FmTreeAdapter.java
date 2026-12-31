@@ -750,6 +750,9 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
         // Guide lines are drawn as real vertical/horizontal strokes that fill the full row
         // height (see GuideDrawable), not as centred glyphs which break between rows.
         int guideLen = node.guides.length();
+        // Every folder reserves one extra guide column for the elbow into its children, even
+        // while collapsed, so expanding a folder never shifts its row horizontally.
+        int columns = node.isDir ? Math.min(MAX_GUIDES, guideLen + 1) : guideLen;
         for (int i = 0; i < MAX_GUIDES; i++) {
             ImageView guide = holder.guides[i];
             if (i < guideLen) {
@@ -773,6 +776,18 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
                 } else {
                     guide.setTag(null);
                     guide.setOnClickListener(null);
+                }
+            } else if (i < columns) {
+                // Connector column: elbow only when this folder actually has visible children.
+                guide.setVisibility(View.VISIBLE);
+                guide.setTag(null);
+                guide.setOnClickListener(null);
+                boolean drawConnector = node.expanded && !node.children.isEmpty();
+                Drawable old = guide.getDrawable();
+                if (drawConnector && !(old instanceof ConnectorDrawable)) {
+                    guide.setImageDrawable(new ConnectorDrawable(holder.guideColor));
+                } else if (!drawConnector && old != null) {
+                    guide.setImageDrawable(null);
                 }
             } else {
                 guide.setVisibility(View.GONE);
@@ -1241,6 +1256,50 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
      * a small node dot where this row branches off, an elbow to the chevron, and a rounded
      * bend for the last child instead of a sharp └ corner.
      */
+    /**
+     * Draws the elbow from an expanded folder's own branch into the vertical line of its
+     * children, continuing at the center of the next guide column.
+     */
+    private static final class ConnectorDrawable extends Drawable {
+        private final Paint paint;
+
+        ConnectorDrawable(int color) {
+            paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            paint.setColor(color);
+            paint.setStyle(Paint.Style.STROKE);
+        }
+
+        @Override
+        public void draw(@NonNull Canvas canvas) {
+            int w = getBounds().width();
+            int h = getBounds().height();
+            float x = w / 2f;
+            float half = h / 2f;
+            paint.setStrokeWidth(Math.max(1f, w / 16f));
+            canvas.drawLine(0, half, w, half, paint);
+            canvas.drawLine(x, half, x, h, paint);
+            float dot = Math.max(2.5f, w / 5f);
+            paint.setStyle(Paint.Style.FILL);
+            canvas.drawCircle(x, half, dot, paint);
+            paint.setStyle(Paint.Style.STROKE);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            paint.setAlpha(alpha);
+        }
+
+        @Override
+        public void setColorFilter(@Nullable ColorFilter colorFilter) {
+            paint.setColorFilter(colorFilter);
+        }
+
+        @Override
+        public int getOpacity() {
+            return android.graphics.PixelFormat.TRANSLUCENT;
+        }
+    }
+
     private static final class GuideDrawable extends Drawable {
         final char kind;
         final boolean ownBranch;
