@@ -304,7 +304,7 @@
     <string name="credits_upstream"><a href="https://github.com/MuntashirAkon">Muntashir Al-Islam</a> and <a href="https://github.com/MuntashirAkon/AppManager/graphs/contributors">everyone else who worked on App Manager</a>, the app AppManagerNG continues</string>
     <string name="credits_projects_title">Projects</string>
     <string name="word_wrap">Toggle word wrap</string>
-    <string name="editor_show_invisible_chars">Show invisible characters</string>
+    <string name="editor_show_invisible_chars">Show non-printable characters</string>
     <string name="editor_show_changes">Show changes</string>
     <string name="editor_no_changes">No changes</string>
     <string name="editor_diff_title">Changes vs. saved file</string>

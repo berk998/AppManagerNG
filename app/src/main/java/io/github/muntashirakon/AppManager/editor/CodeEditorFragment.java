@@ -945,7 +945,18 @@ public class CodeEditorFragment extends AndroidFragment implements MenuProvider 
             return;
         }
         mEditor.removeCallbacks(mInvisibleCharHintsUpdater);
-        if (Prefs.Editor.isShowInvisibleCharsEnabled()) {
+        boolean show = Prefs.Editor.isShowInvisibleCharsEnabled();
+        // Inlay badges cover hidden Unicode (ZWSP, BOM, format characters); Sora's non-printable
+        // painting flags additionally draw ordinary spaces, tabs and line separators.
+        mEditor.setNonPrintablePaintingFlags(show
+                ? io.github.rosemoe.sora.widget.CodeEditor.FLAG_DRAW_WHITESPACE_LEADING
+                | io.github.rosemoe.sora.widget.CodeEditor.FLAG_DRAW_WHITESPACE_INNER
+                | io.github.rosemoe.sora.widget.CodeEditor.FLAG_DRAW_WHITESPACE_TRAILING
+                | io.github.rosemoe.sora.widget.CodeEditor.FLAG_DRAW_WHITESPACE_FOR_EMPTY_LINE
+                | io.github.rosemoe.sora.widget.CodeEditor.FLAG_DRAW_LINE_SEPARATOR
+                | io.github.rosemoe.sora.widget.CodeEditor.FLAG_DRAW_TAB_SAME_AS_SPACE
+                : 0);
+        if (show) {
             mEditor.setInlayHints(EditorInvisibleChars.buildHints(mEditor.getText(), EditorInvisibleChars.MAX_HINTS));
         } else if (mEditor.getInlayHints() != null) {
             mEditor.setInlayHints(null);

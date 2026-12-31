@@ -5453,7 +5453,7 @@
     <string name="dhizuku_still_needs_other_mode">Принудительная остановка, очистка кэша, блокировка компонентов, app ops, отключение приложений и shell-команды по-прежнему требуют рут, ADB или Shizuku. Когда метод заморозки — Отключить, Dhizuku вместо этого скрывает приложение.</string>
     <string name="diagnostic_ready">Диагностический отчёт готов. Нажмите, чтобы поделиться.</string>
     <string name="discussions_site" translatable="false">https://github.com/SysAdminDoc/AppManagerNG/issues</string>
-    <string name="editor_show_invisible_chars">Показывать невидимые символы</string>
+    <string name="editor_show_invisible_chars">Показывать непечатные символы</string>
     <string name="editor_unsaved_edits_lost">Android закрыл App Manager, пока он был в фоне, поэтому несохранённые изменения потеряны. Здесь файл таким, каким был сохранён в последний раз.</string>
     <string name="empty" translatable="false"></string>
     <string name="exit_subreason_excessive_binder_objects">Слишком много binder-объектов</string>
