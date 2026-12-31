@@ -1275,13 +1275,12 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
             int h = getBounds().height();
             float x = w / 2f;
             float half = h / 2f;
-            paint.setStrokeWidth(Math.max(1f, w / 16f));
+            float stroke = Math.max(1.5f, w / 14f);
+            paint.setStrokeWidth(stroke);
+            // Continue the folder's branch horizontally toward its chevron/icon and bend it
+            // downward into the vertical trunk shared by all of its children.
             canvas.drawLine(0, half, w, half, paint);
             canvas.drawLine(x, half, x, h, paint);
-            float dot = Math.max(2.5f, w / 5f);
-            paint.setStyle(Paint.Style.FILL);
-            canvas.drawCircle(x, half, dot, paint);
-            paint.setStyle(Paint.Style.STROKE);
         }
 
         @Override
@@ -1321,33 +1320,25 @@ public class FmTreeAdapter extends RecyclerView.Adapter<FmTreeAdapter.Holder> {
             int h = getBounds().height();
             float x = w / 2f;
             float half = h / 2f;
-            float stroke = Math.max(1f, w / 16f);
+            float stroke = Math.max(1.5f, w / 14f);
             paint.setStrokeWidth(stroke);
             boolean last = kind == '└';
-            // The vertical line of an ancestor level runs through this row; for the last
-            // child it stops at its dot and bends into the row instead.
+            // Ancestor trunks and non-last branches run continuously from the top of the row
+            // to the bottom; the last child closes its vertical trunk with a rounded elbow.
             if (!ownBranch || !last) {
                 canvas.drawLine(x, 0, x, h, paint);
             } else {
                 canvas.drawLine(x, 0, x, half, paint);
-                // A last child with visible descendants must carry the vertical thread down to
-                // the next row, otherwise the line from folder to its files breaks at the dot.
                 if (continuesDown) {
                     canvas.drawLine(x, half, x, h, paint);
                 }
             }
             if (ownBranch) {
-                float dot = Math.max(2.5f, w / 5f);
-                paint.setStyle(Paint.Style.FILL);
-                canvas.drawCircle(x, half, dot, paint);
-                paint.setStyle(Paint.Style.STROKE);
-                canvas.drawLine(x + dot, half, w, half, paint);
-                if (last) {
-                    // Rounded bend: from the end of the vertical stroke curve down into the
-                    // horizontal branch, the way X-plore closes the last sibling's line.
+                canvas.drawLine(x, half, w, half, paint);
+                if (last && !continuesDown) {
                     android.graphics.Path path = new android.graphics.Path();
                     path.moveTo(x, half);
-                    path.quadTo(x, h - stroke, x + dot, h - stroke);
+                    path.quadTo(x, h - stroke, w, h - stroke);
                     canvas.drawPath(path, paint);
                 }
             }
