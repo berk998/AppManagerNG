@@ -97,8 +97,12 @@ import io.github.muntashirakon.lifecycle.SingleLiveEvent;
 
 public class MainViewModel extends AndroidViewModel implements ListOptions.ListOptionActions {
     private static final String TAG = MainViewModel.class.getSimpleName();
+    // Cold start loads the whole package DB from scratch; give it more headroom than a refresh
+    // that already has a stale list on screen (reported as a 30 s failure on slow devices).
     @VisibleForTesting
-    static final long APPLICATION_LIST_LOAD_TIMEOUT_MS = 30_000L;
+    static final long APPLICATION_LIST_LOAD_COLD_TIMEOUT_MS = 90_000L;
+    @VisibleForTesting
+    static final long APPLICATION_LIST_LOAD_TIMEOUT_MS = 45_000L;
 
     private final PackageManager mPackageManager;
     private final PackageIntentReceiver mPackageObserver;
@@ -678,6 +682,22 @@ public class MainViewModel extends AndroidViewModel implements ListOptions.ListO
         AppActionShortcutPublisher.publishDynamicShortcuts(getApplication(), updatedApplicationItems);
     }
 
+    @Nullable
+    private Runnable mApplicationListLoadTimeoutRunnable;
+
+    @VisibleForTesting
+    static long applicationListLoadTimeoutMs(int staleItemCount) {
+        return staleItemCount == 0 ? APPLICATION_LIST_LOAD_COLD_TIMEOUT_MS : APPLICATION_LIST_LOAD_TIMEOUT_MS;
+    }
+
+    private void cancelApplicationListLoadTimeout() {
+        Runnable pending = mApplicationListLoadTimeoutRunnable;
+        mApplicationListLoadTimeoutRunnable = null;
+        if (pending != null) {
+            ThreadUtils.removeCallbacks(pending);
+        }
+    }
+
     private long beginApplicationListLoad() {
         int staleItemCount;
         synchronized (mApplicationItems) {
@@ -691,13 +711,17 @@ public class MainViewModel extends AndroidViewModel implements ListOptions.ListO
             mApplicationListLoadStatus = status;
         }
         dispatchApplicationListLoadStatus(status);
+        cancelApplicationListLoadTimeout();
         final long expectedGeneration = loadGeneration;
-        ThreadUtils.postOnMainThreadDelayed(() -> markApplicationListLoadTimedOut(expectedGeneration),
-                APPLICATION_LIST_LOAD_TIMEOUT_MS);
+        final long timeoutMs = applicationListLoadTimeoutMs(staleItemCount);
+        final Runnable timeoutRunnable = () -> markApplicationListLoadTimedOut(expectedGeneration, timeoutMs);
+        mApplicationListLoadTimeoutRunnable = timeoutRunnable;
+        ThreadUtils.postOnMainThreadDelayed(timeoutRunnable, timeoutMs);
         return loadGeneration;
     }
 
     private boolean completeApplicationListLoad(long loadGeneration, int itemCount) {
+        cancelApplicationListLoadTimeout();
         AppListLoadStatus status;
         synchronized (mApplicationListLoadStatusLock) {
             if (loadGeneration != mApplicationListLoadGeneration) {
@@ -739,20 +763,21 @@ public class MainViewModel extends AndroidViewModel implements ListOptions.ListO
                 warning.privilegedCount, warning.unprivilegedCount);
     }
 
-    private void markApplicationListLoadTimedOut(long loadGeneration) {
+    private void markApplicationListLoadTimedOut(long loadGeneration, long timeoutMs) {
         synchronized (mApplicationListLoadStatusLock) {
             if (loadGeneration != mApplicationListLoadGeneration
                     || mApplicationListLoadStatus.state != AppListLoadState.LOADING) {
                 return;
             }
         }
+        mApplicationListLoadTimeoutRunnable = null;
         int staleItemCount;
         synchronized (mApplicationItems) {
             mApplicationItemsLiveData.setValue(new ArrayList<>(mApplicationItems));
             staleItemCount = mApplicationItems.size();
         }
         TimeoutException timeout = new TimeoutException("Application list load exceeded "
-                + (APPLICATION_LIST_LOAD_TIMEOUT_MS / 1000L) + " seconds");
+                + (timeoutMs / 1000L) + " seconds");
         updateApplicationListLoadStatus(loadGeneration, AppListLoadStatus.failed(timeout, staleItemCount));
     }
 
@@ -1375,6 +1400,7 @@ public class MainViewModel extends AndroidViewModel implements ListOptions.ListO
 
     @Override
     protected void onCleared() {
+        cancelApplicationListLoadTimeout();
         mPackageObserver.close();
         executor.shutdownNow();
         super.onCleared();

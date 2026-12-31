@@ -105,6 +105,13 @@ public class ThreadUtils {
         getUiThreadHandler().postDelayed(runnable, delayMillis);
     }
 
+    /**
+     * Cancels a runnable previously scheduled on the main thread.
+     */
+    public static void removeCallbacks(Runnable runnable) {
+        getUiThreadHandler().removeCallbacks(runnable);
+    }
+
     public static synchronized ExecutorService getBackgroundThreadExecutor() {
         if (sThreadExecutor == null) {
             sThreadExecutor = MultithreadedExecutor.getNewInstance();
