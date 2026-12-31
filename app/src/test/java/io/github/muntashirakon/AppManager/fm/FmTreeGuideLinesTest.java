@@ -22,9 +22,10 @@ public class FmTreeGuideLinesTest {
     private static Object node(boolean last, String guides) throws Exception {
         Class<?> c = nodeClass();
         Constructor<?> ctor = c.getDeclaredConstructor(io.github.muntashirakon.io.Path.class,
-                String.class, int.class, boolean.class, boolean.class, String.class, long.class);
+                String.class, int.class, boolean.class, boolean.class, String.class, long.class,
+                long.class);
         ctor.setAccessible(true);
-        Object n = ctor.newInstance(io.github.muntashirakon.io.Paths.get("/tmp"), "", 1, true, last, guides, 0L);
+        Object n = ctor.newInstance(io.github.muntashirakon.io.Paths.get("/tmp"), "", 1, true, last, guides, 0L, -1L);
         return n;
     }
 
