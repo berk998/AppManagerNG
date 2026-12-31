@@ -247,10 +247,15 @@ public class FmActivity extends BaseActivity {
     }
 
     public boolean isDualPane() {
+        // Portrait phones are too narrow for two panes plus the tree action bar: keep a single
+        // full-width pane (with the bar at the right edge) regardless of the stored mode.
+        if (getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_PORTRAIT) {
+            return false;
+        }
         if (mDualPaneMode == 1) return true;
         if (mDualPaneMode == 2) return false;
-        return getResources().getConfiguration().orientation
-                == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        return true;
     }
 
     /** Toggles the effective dual-pane state of the checkable toolbar menu entry. */

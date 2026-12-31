@@ -618,6 +618,9 @@ public class FmFragment extends Fragment implements MenuProvider, SearchView.OnQ
         }
         MenuItem dualPaneItem = menu.findItem(R.id.action_dual_pane);
         if (dualPaneItem != null && mActivity instanceof FmActivity) {
+            boolean portrait = getResources().getConfiguration().orientation
+                    == android.content.res.Configuration.ORIENTATION_PORTRAIT;
+            dualPaneItem.setVisible(!portrait);
             dualPaneItem.setChecked(((FmActivity) mActivity).isDualPane());
         }
         MenuItem pasteMenu = menu.findItem(R.id.action_paste);
