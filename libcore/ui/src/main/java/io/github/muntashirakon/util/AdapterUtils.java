@@ -138,6 +138,15 @@ public final class AdapterUtils {
                                                 @IntRange(from = 0) int startIndex,
                                                 @NonNull List<T> baseList,
                                                 @Nullable List<T> newList) {
+        DiffUtil.DiffResult result = calculateDiff(baseList, newList, startIndex);
+        result.dispatchUpdatesTo(adapter);
+    }
+
+    /** Computes the diff and swaps the backing list; caller dispatches the result on the main thread. */
+    @NonNull
+    public static <T> DiffUtil.DiffResult calculateDiff(@NonNull List<T> baseList,
+                                                        @Nullable List<T> newList,
+                                                        @IntRange(from = 0) int startIndex) {
         // base list always has placeholders < startIndex, newList do not. So, it is necessary to
         // offset the placeholders during comparison.
         DiffUtil.DiffResult result = DiffUtil.calculateDiff(new SimpleListDiffCallback<>(baseList, newList, startIndex));
@@ -149,8 +158,7 @@ public final class AdapterUtils {
         if (newList != null) {
             baseList.addAll(newList);
         }
-        // When dispatching updates, null items are never updated in partial update.
-        result.dispatchUpdatesTo(adapter);
+        return result;
     }
 
     public static void notifyDataSetChanged(@NonNull RecyclerView.Adapter<?> adapter, int previousCount,

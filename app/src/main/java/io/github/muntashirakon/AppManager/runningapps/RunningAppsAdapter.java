@@ -7,6 +7,8 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.graphics.Color;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Process;
 import android.text.Spannable;
 import android.text.TextUtils;
@@ -22,8 +24,10 @@ import android.widget.TextView;
 
 import androidx.annotation.AttrRes;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.appcompat.widget.LinearLayoutCompat;
 import androidx.appcompat.widget.PopupMenu;
+import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.button.MaterialButton;
@@ -64,6 +68,13 @@ public class RunningAppsAdapter extends MultiSelectionView.Adapter<MultiSelectio
     @NonNull
     private final List<ProcessItem> mProcessItems = new ArrayList<>();
     private ProcMemoryInfo mProcMemoryInfo;
+    private final Handler mMainHandler = new Handler(Looper.getMainLooper());
+    private final Runnable mFlushUpdate = this::flushPendingUpdate;
+    private List<ProcessItem> mPendingProcessItems;
+    private ProcMemoryInfo mPendingMemoryInfo;
+    private boolean mHasPendingProcessItems;
+    private boolean mHasPendingMemoryInfo;
+    private boolean mUpdatePosted;
 
     RunningAppsAdapter(@NonNull RunningAppsActivity activity) {
         super();
@@ -75,21 +86,71 @@ public class RunningAppsAdapter extends MultiSelectionView.Adapter<MultiSelectio
     }
 
     void setDefaultList(@NonNull List<ProcessItem> processItems) {
-        List<ProcessItem> next = new ArrayList<>(processItems.size());
-        for (ProcessItem processItem : processItems) {
-            if (processItem != null) {
-                next.add(processItem);
-            }
-        }
-        synchronized (mLock) {
-            AdapterUtils.notifyDataSetChanged(this, mProcessItems, next);
-        }
-        notifySelectionChange();
+        scheduleUpdate(processItems, null, false);
     }
 
     public void setDeviceMemoryInfo(ProcMemoryInfo procMemoryInfo) {
-        mProcMemoryInfo = procMemoryInfo;
-        notifyItemChanged(0, AdapterUtils.STUB);
+        scheduleUpdate(null, procMemoryInfo, true);
+    }
+
+    /**
+     * Process list and device memory info arrive from two independent LiveData streams. Coalesce
+     * both into one main-thread adapter update per frame: two separate notifications in the same
+     * layout pass (DiffUtil batch + header notifyItemChanged) desynced GridLayoutManager's scrap
+     * views and crashed with "Inconsistency detected. Invalid view holder adapter position".
+     */
+    private void scheduleUpdate(@Nullable List<ProcessItem> processItems,
+                                @Nullable ProcMemoryInfo memoryInfo, boolean hasMemoryInfo) {
+        synchronized (mLock) {
+            if (processItems != null) {
+                List<ProcessItem> next = new ArrayList<>(processItems.size());
+                for (ProcessItem processItem : processItems) {
+                    if (processItem != null) {
+                        next.add(processItem);
+                    }
+                }
+                mPendingProcessItems = next;
+                mHasPendingProcessItems = true;
+            }
+            if (hasMemoryInfo) {
+                mPendingMemoryInfo = memoryInfo;
+                mHasPendingMemoryInfo = true;
+            }
+            if (!mUpdatePosted) {
+                mUpdatePosted = true;
+                mMainHandler.post(mFlushUpdate);
+            }
+        }
+    }
+
+    private void flushPendingUpdate() {
+        List<ProcessItem> next;
+        ProcMemoryInfo memoryInfo;
+        boolean hasProcessItems;
+        boolean hasMemoryInfo;
+        DiffUtil.DiffResult diff;
+        synchronized (mLock) {
+            mUpdatePosted = false;
+            hasProcessItems = mHasPendingProcessItems;
+            hasMemoryInfo = mHasPendingMemoryInfo;
+            next = hasProcessItems ? mPendingProcessItems : null;
+            memoryInfo = mPendingMemoryInfo;
+            mPendingProcessItems = null;
+            mPendingMemoryInfo = null;
+            mHasPendingProcessItems = false;
+            mHasPendingMemoryInfo = false;
+            if (hasMemoryInfo) {
+                mProcMemoryInfo = memoryInfo;
+            }
+            diff = hasProcessItems ? AdapterUtils.calculateDiff(mProcessItems, next, 0) : null;
+        }
+        // Dispatch outside the lock so RecyclerView callbacks cannot deadlock with readers.
+        if (diff != null) {
+            diff.dispatchUpdatesTo(this);
+            notifySelectionChange();
+        } else if (hasMemoryInfo) {
+            notifyItemChanged(0, AdapterUtils.STUB);
+        }
     }
 
     @Override

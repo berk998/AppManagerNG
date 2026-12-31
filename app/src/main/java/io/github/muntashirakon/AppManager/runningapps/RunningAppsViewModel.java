@@ -33,6 +33,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import io.github.muntashirakon.AppManager.R;
 import io.github.muntashirakon.AppManager.compat.AppOpsManagerCompat;
@@ -190,22 +191,26 @@ public class RunningAppsViewModel extends AndroidViewModel {
 
     @NonNull
     private final List<ProcessItem> mProcessList = new ArrayList<>();
+    // Auto-refresh and filter changes run concurrently; drop results from superseded passes so
+    // an older parse cannot overwrite a newer process list while RecyclerView is laying out.
+    private final AtomicInteger mProcessLoadGeneration = new AtomicInteger();
 
     @AnyThread
     public void loadProcesses() {
+        int generation = mProcessLoadGeneration.incrementAndGet();
         mExecutor.submit(() -> {
             synchronized (mProcessList) {
                 try {
                     mProcessList.clear();
                     mProcessList.addAll(new ProcessParser().parse());
-                    filterAndSort();
+                    filterAndSortWithGeneration(generation);
                 } catch (Exception e) {
                     Log.e("RunningApps", e);
                     // Still emit a (now-empty) list so the observer hides the progress indicator
                     // and shows the empty state — otherwise a parse failure leaves it spinning
                     // forever with no feedback.
                     mProcessList.clear();
-                    filterAndSort();
+                    filterAndSortWithGeneration(generation);
                 }
             }
         });
@@ -619,6 +624,11 @@ public class RunningAppsViewModel extends AndroidViewModel {
     @SuppressLint("WrongThreadInterprocedural") // AdvancedSearchView's matcher is pure and does not touch the widget.
     @WorkerThread
     public void filterAndSort() {
+        filterAndSortWithGeneration(mProcessLoadGeneration.get());
+    }
+
+    @WorkerThread
+    private void filterAndSortWithGeneration(int generation) {
         List<ProcessItem> filteredProcessList = new ArrayList<>();
         // Apply filters
         // There are 3 filters with “and” relations: apps > user apps > query
@@ -626,6 +636,7 @@ public class RunningAppsViewModel extends AndroidViewModel {
         // If user apps filter is enabled, disable it since it'll be just an overhead
         boolean filterApps = !filterUserApps && (mFilter & RunningAppsActivity.FILTER_APPS) != 0;
         ApplicationInfo info;
+        synchronized (mProcessList) {
         for (ProcessItem item : mProcessList) {
             // Filter by apps
             if (filterApps && !(item instanceof AppProcessItem)) {
@@ -640,6 +651,7 @@ public class RunningAppsViewModel extends AndroidViewModel {
                 } else continue;
             }
             filteredProcessList.add(item);
+        }
         }
         // Apply searching
         if (!TextUtils.isEmpty(mQuery)) {
@@ -675,7 +687,9 @@ public class RunningAppsViewModel extends AndroidViewModel {
                 }
             });
         }
-        mProcessLiveData.postValue(filteredProcessList);
+        if (generation == mProcessLoadGeneration.get()) {
+            mProcessLiveData.postValue(filteredProcessList);
+        }
     }
 
     private final Set<ProcessItem> mSelectedItems = new LinkedHashSet<>();
