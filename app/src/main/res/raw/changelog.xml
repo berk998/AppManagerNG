@@ -8,6 +8,19 @@
 <changelog>
     <release
         type="stable release"
+        version="v0.10.0-verz097.18"
+        code="52"
+        date="1 January 2027">
+        <fix title="Files: path and panes">The full folder path at the top and the current folder highlight no longer disappear when moving between folders. Dual pane now toggles on the first tap; on a phone in portrait there is a single full-width pane, while on TV dual pane works as before. On TV, folders and files no longer overlap in dual-pane mode.</fix>
+        <fix title="Files on TV and remote">The Back button now goes up in the pane that currently has focus. A ".." (Up) button was added at the top of each pane in dual-pane mode. Long names scroll on the current row so they can be read fully.</fix>
+        <fix title="Running apps">Fixed a crash when opening the running apps list.</fix>
+        <fix title="App activity">The "Runtime activity (24h)" row no longer shows zeroes: runtime, recent starts and traffic are counted correctly.</fix>
+        <fix title="Code editor">Showing non-printable characters now actually displays spaces, tabs and line ends.</fix>
+        <improve title="App list loading">On slow devices the app list now waits longer instead of showing a premature loading error.</improve>
+        <improve title="Folder tree">Tree lines are continuous and smooth, scrolling is steadier, the action bar is narrower and can hide off-edge, checked rows stay visible in dark themes, and long-pressing a checkbox selects all rows.</improve>
+    </release>
+    <release
+        type="stable release"
         version="v0.10.0-verz097.17"
         code="51"
         date="26 December 2026">
