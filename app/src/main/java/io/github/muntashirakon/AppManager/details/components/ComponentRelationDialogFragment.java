@@ -7,12 +7,16 @@ import android.app.ApplicationStartInfo;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
@@ -31,6 +35,7 @@ import androidx.lifecycle.ViewModelProvider;
 
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.chip.Chip;
+import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputEditText;
 
@@ -387,6 +392,23 @@ public class ComponentRelationDialogFragment extends DialogFragment {
     }
 
     @Override
+    public void onStart() {
+        super.onStart();
+        Dialog dialog = getDialog();
+        Window window = dialog != null ? dialog.getWindow() : null;
+        if (window == null) return;
+        // The relation tree needs the whole screen, not a fixed-height card. Replacing the
+        // themed inset background with a plain surface colour removes the dialog side margins.
+        WindowManager.LayoutParams lp = window.getAttributes();
+        lp.width = WindowManager.LayoutParams.MATCH_PARENT;
+        lp.height = WindowManager.LayoutParams.MATCH_PARENT;
+        window.setAttributes(lp);
+        window.setBackgroundDrawable(new ColorDrawable(
+                MaterialColors.getColor(requireContext(), com.google.android.material.R.attr.colorSurface, Color.BLACK)));
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+    }
+
+    @Override
     public void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putString(STATE_ROOT, mComponentName);
@@ -533,7 +555,8 @@ public class ComponentRelationDialogFragment extends DialogFragment {
                 {R.string.component_relations_shared_permission, R.string.component_relations_desc_permission},
         };
         StringBuilder body = new StringBuilder();
-        body.append(context.getString(R.string.component_relations_intro)).append("\n\n")
+        body.append(context.getString(R.string.component_relations_intro)).append("\n")
+                .append(context.getString(R.string.component_relations_tap_to_toggle)).append("\n\n")
                 .append(context.getString(R.string.component_relations_help_purpose)).append("\n")
                 .append(context.getString(R.string.component_relations_help_freeze)).append("\n\n")
                 .append(context.getString(R.string.component_relations_help_tree)).append("\n\n")
